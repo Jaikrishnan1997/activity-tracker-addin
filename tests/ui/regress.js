@@ -106,6 +106,61 @@ async function setVal(sel,val){await p.fill(sel,val)}
   await p.click('#refresh');await p.waitForTimeout(300);
   ok('Manual refresh',(await txt('#message')).includes('refreshed'),await txt('#message'));
   ok('No page errors or browser dialogs',R.errors.length===0,R.errors.join(' | '));
+
+  // M delete in effort editor
+  await p.click('nav [data-tab=entry]');await pick('INC1');
+  await p.evaluate(()=>{for(const r of __book.sheets.get('Activity History').cells.slice(1))r[11]='{}'});await p.click('#refresh');await p.waitForTimeout(250);
+  await p.click('#editMyHours');await p.waitForTimeout(100);
+  const tot0=await txt('[data-ee-total]'),rows0=await p.$$eval('.ee-list tbody tr',a=>a.length);
+  await p.click('.ee-list tr.ee-me >> nth=0 >> [data-ee=delete]');
+  ok('Delete marks row and lowers total live',(await p.$$('.ee-list tr.ee-deleted')).length===1&&(await txt('[data-ee-total]'))!==tot0,tot0+' -> '+await txt('[data-ee-total]'));
+  await p.click('.ee-list tr.ee-deleted [data-ee=delete]');
+  ok('Undo delete restores',(await p.$$('.ee-list tr.ee-deleted')).length===0&&(await txt('[data-ee-total]'))===tot0);
+  const delId=await p.$eval('.ee-list tr.ee-me',tr=>tr.dataset.log);
+  await p.click('.ee-list tr.ee-me >> nth=0 >> [data-ee=delete]');await p.click('[data-ee=save]');await p.waitForFunction(()=>document.querySelector('.ee-overlay').hidden,null,{timeout:5000}).catch(()=>{});
+  const hd=await hist(),drow=hd.find(r=>r[0]===delId);
+  ok('Delete saved as audit row (Action deleted, hours blank, same 12 columns)',drow&&drow[5]==='deleted'&&drow[7]===''&&hd[0].length===12,JSON.stringify(drow||null).slice(0,120));
+  await p.click('#editMyHours');await p.waitForTimeout(100);
+  ok('Deleted entry gone from editor',(await p.$$eval('.ee-list tbody tr',a=>a.length))===rows0-1&&!(await p.$(`.ee-list tr[data-log="${delId}"]`)));
+  await p.keyboard.press('Escape');
+  await p.click('nav [data-tab=history]');await p.fill('#historySearch',delId);await p.waitForTimeout(400);
+  ok('Deleted entry hidden from Daily history',(await p.$$('#historyList .event')).length===0);
+  await p.fill('#historySearch','');
+  // ticket-change entry cannot be deleted
+  await p.evaluate(()=>{const h=__book.sheets.get('Activity History').cells;const r=h.find((x,i)=>i&&x[4]==='Ravi'&&x[1]==='TRK-0001'&&x[5]!=='deleted');r[11]='{"Status":["Open","Waiting"]}'});await p.click('#refresh');await p.waitForTimeout(250);
+  await p.click('nav [data-tab=entry]');await pick('INC1');await p.click('#editMyHours');await p.waitForTimeout(100);
+  ok('Entry that recorded a ticket change: delete disabled with reason',await p.$$eval('.ee-list tr.ee-me [data-ee=delete]',bs=>bs.some(b=>b.disabled&&/ticket changes/.test(b.title))));
+  await p.keyboard.press('Escape');
+  // N reports
+  await p.click('nav [data-tab=reports]');await p.waitForTimeout(250);
+  ok('Reports tab renders with presets',(await p.$$('#rpPresets [data-preset]')).length===5);
+  const expected=await p.evaluate(()=>{const b=new Date();const m=b.getFullYear()+'-'+String(b.getMonth()+1).padStart(2,'0');return Math.round(data.events.filter(e=>e.activity_date.startsWith(m)&&e.actor==='Ravi'&&e.hours>0).reduce((n,e)=>n+e.hours,0)*100)/100});
+  await p.click('[data-preset=mine_month]');await p.waitForTimeout(300);
+  ok('My month · day by day total matches entries',(await txt('#rpCount')).includes(expected+' h'),await txt('#rpCount')+' expected '+expected);
+  ok('Timesheet preview has day columns + total',await p.$$eval('#rpPreview th',t=>t.some(x=>/^\d\d (Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(x.textContent))&&t.at(-1).textContent==='Total hours'));
+  const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#rpDownload')]);const path=await dl.path();require('fs').copyFileSync(path,'/tmp/ui-export.xlsx');
+  ok('Download Excel produces .xlsx',dl.suggestedFilename().endsWith('.xlsx')&&dl.suggestedFilename().includes('Timesheet'),dl.suggestedFilename());
+  await p.click('[data-preset=team_module]');await p.waitForTimeout(250);
+  ok('Team by module & consultant summary',(await p.$$eval('#rpPreview th',t=>t.map(x=>x.textContent).join('|'))).startsWith('Module|Consultant|Hours'));
+  await selectVal('#rpType','detail');await p.waitForTimeout(250);
+  await p.click('#rpOpts [data-all=columns]');await p.waitForTimeout(250);
+  const allCols=await p.$$eval('#rpPreview th',t=>t.length);
+  await p.click('#rpOpts [data-checks=columns] input[value=note]');await p.waitForTimeout(300);
+  ok('Dynamic column selection (all, then untick one)',allCols===26&&(await p.$$eval('#rpPreview th',t=>t.length))===25,allCols+'');
+  await selectVal('#rpWho','one');await selectVal('#rpPerson','Anu');await p.waitForTimeout(300);
+  ok('Choose consultant filters rows',await p.$$eval('#rpPreview tbody tr:not(.tot)',trs=>trs.every(tr=>[...tr.children].some(td=>td.textContent==='Anu'))));
+  await selectVal('#rpType','tickets');await p.waitForTimeout(250);
+  ok('Ticket register with per-consultant columns',(await p.$$eval('#rpPreview th',t=>t.map(x=>x.textContent).join('|'))).includes('(h)'));
+  await p.click('#rpExtra');await p.waitForTimeout(250);
+  ok('Summary sheets option',(await txt('#rpCount')).includes('5 sheets'),await txt('#rpCount'));
+  await p.click('#rpWorkbook');await p.waitForTimeout(300);
+  ok('Open as new workbook calls Excel.createWorkbook',await p.evaluate(()=>__created.length===1&&__created[0].length>100));
+  await selectVal('#rpPeriod','range');await p.fill('#rpFrom','2026-12-10');await p.dispatchEvent('#rpFrom','change');await p.fill('#rpTo','2026-12-01');await p.dispatchEvent('#rpTo','change');await p.waitForTimeout(300);
+  ok('Invalid range blocks export',await p.$eval('#rpDownload',b=>b.disabled));
+  await p.click('#rpReset');await p.waitForTimeout(200);
+  // O earlier features still fine after new tabs
+  await p.click('nav [data-tab=dashboard]');ok('Dashboard still renders after reports',(await txt('#metrics')).includes('Logged effort'));
+  ok('No page errors or browser dialogs (end)',R.errors.length===0,R.errors.join(' | '));
   await R.close();
   for(const r of results)console.log(r[0],r[1],r[2]?'· '+String(r[2]).slice(0,120):'');
   console.log(results.filter(r=>r[0]==='FAIL').length+' failed of '+results.length);

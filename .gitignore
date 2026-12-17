@@ -7,3 +7,4 @@
 migration_archive.json
 .env*
 __pycache__/
+node_modules/

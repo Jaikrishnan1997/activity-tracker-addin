@@ -14,7 +14,7 @@ const ExpandedTracker = (() => {
   function succeeded(office,result){return result.status===office.AsyncResultStatus.Succeeded}
   const bounded=(s,max)=>typeof s==='string'?s.slice(0,max):'';
   const prefs=p=>({actor:bounded(p?.actor,100),aliases:bounded(p?.aliases,2000)});
-  function createHost({office,location,backend,getPreferences,applyPreferences,onClose,onError,onOpen,uuid=()=>crypto.randomUUID()}){
+  function createHost({office,location,backend,getPreferences,applyPreferences,onClose,onError,onOpen,exporter,uuid=()=>crypto.randomUUID()}){
     let session=null,opening=false,writeInFlight=false,openingAttempt=0,openingTimer=null;
     function active(){return !!session||opening||writeInFlight}
     function report(error){onError?.(errorMessage(error))}
@@ -52,7 +52,7 @@ const ExpandedTracker = (() => {
             if(session!==s)return;
             const req=parse(arg.message);
             if(!isExpected(req,token,'request',arg.origin,location.origin)||typeof req.id!=='string'||req.id.length>80)return;
-            if(!['connect','read','save','saveBatch','saveEffort','retire','close'].includes(req.op))return;
+            if(!['connect','read','save','saveBatch','saveEffort','retire','export','close'].includes(req.op))return;
             if(s.handled.has(req.id))return; // Never replay a save.
             s.handled.add(req.id);if(s.handled.size>10000){report('Expanded session limit reached. Close and reopen.');close(s,true);return}
             s.queue=s.queue.then(async()=>{
@@ -68,6 +68,11 @@ const ExpandedTracker = (() => {
                 applyPreferences(prefs(req.preferences));
                 let output;
                 if(req.op==='read'){output=await backend.read()}
+                else if(req.op==='export'){
+                  // The expanded window is a dialog; the side pane downloads / opens the file.
+                  if(!exporter||!req.payload||typeof req.payload.base64!=='string'||req.payload.base64.length>200000000)throw Error('Export is not available.');
+                  output=await exporter({filename:String(req.payload.filename||'Activity-report.xlsx').slice(0,150),base64:req.payload.base64,mode:req.payload.mode==='workbook'?'workbook':'download'});
+                }
                 else {
                   if(!req.payload||typeof req.payload!=='object'||Array.isArray(req.payload))throw Error('Invalid activity update.');
                   writeInFlight=true;
@@ -121,7 +126,7 @@ const ExpandedTracker = (() => {
       if(!registered)throw Error('Close the expanded window using Excel’s close button.');
       ui.messageParent(JSON.stringify({channel:CHANNEL,token,kind:'request',id:uuid(),op:'close',preferences:prefs(getPreferences())}));
     }
-    return {connect,close,read:()=>call('read'),save:data=>call('save',data),saveBatch:data=>call('saveBatch',data),saveEffort:data=>call('saveEffort',data),retire:data=>call('retire',data)};
+    return {connect,close,read:()=>call('read'),save:data=>call('save',data),saveBatch:data=>call('saveBatch',data),saveEffort:data=>call('saveEffort',data),exportFile:data=>call('export',data),retire:data=>call('retire',data)};
   }
   return {expandedToken,createHost,createClient};
 })();

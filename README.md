@@ -1,11 +1,22 @@
-# Support Activity Tracker — Excel Online add-in (V7.5)
+# Support Activity Tracker — Excel Online add-in (V7.6)
 
-## What's new in V7.5
+## What's new in V7.6
+- **Delete a daily entry.** In "View / correct daily hours" each of your own entries has a 🗑 Delete button (with Undo before saving). A deleted entry stays in Activity History as an audit row: Action = `deleted`, hours blank, and Changed Fields records who deleted it and when. It is excluded from the app, dashboards and exports, and sheet totals of the hours column are no longer counted. An entry that also recorded ticket changes (for example a status change) can't be deleted; set its hours to 0 instead.
+- **Reports & export tab.** Download Excel reports for yourself, a chosen consultant or the whole team, by month, date range or all time, filtered by module, project, status or ticket:
+  - *Daily activity detail* – one row per entry; choose any of 26 columns.
+  - *Timesheet* – rows by consultant, consultant + ticket, ticket, module, consultant + module or project; columns for each day, week or month; totals.
+  - *Summary* – group by up to 3 of consultant, month, week, date, ticket, module, project, status, type, requested by or pending side; show hours, entries, tickets, days worked, average per day and consultants.
+  - *Ticket register with effort* – tickets worked, created, resolved, open or all, with hours in the period and an optional column per consultant.
+  - One-click presets (My month day by day, My daily entries, Team by consultant per day, Team by module, Team tickets worked) and "Save as my default".
+  - Optional summary sheets (by consultant, module and day) plus a Report info sheet.
+  - "Download Excel" or "Open as new Excel workbook". The .xlsx file is built in the browser and compressed; nothing is written to the shared workbook.
+
+## V7.5
 - **Correct earlier hours.** Use "✎ View / correct daily hours" in Fast Entry or in Add / update. It lists every daily entry on the ticket by date. Your own entries can be raised or lowered, notes can be edited, and new entries can be added for any past day. Ticket and personal totals update as you type. Changes are written to the same Activity History rows; the row's Changed Fields records the previous hours. You can change only your own entries. A change that pushes your total for a day above 24 h is blocked.
 - **Add / update ticket picker.** Picking a ticket (or typing its number and pressing Enter or leaving the field) loads it straight away with all details visible and filled. The "Load typed ticket" button is gone. Only fields you change are written.
 - **No blocked browser dialogs.** Office on the web silently blocks `confirm()`, which made ticket switching fail when the form had unsaved input. An in-page prompt replaces it.
 - **Faster saves.** A daily log takes 4 Excel round trips using the row position from the last refresh, which is verified before writing. Effort corrections also take 4. Ticket edits read only the key columns of Tracker and Ticket Assignments, plus the changed rows.
-- **Tests:** `node tests/tracker.test.js` (backend, mock Excel with the 5 MB limit). `node tests/ui/regress.js v7` runs a 38-step end-to-end regression in Chrome (needs `npm i playwright`).
+- **Tests:** `node tests/tracker.test.js` (backend, mock Excel with the 5 MB limit). `node tests/ui/regress.js v7` runs a end-to-end regression (57 checks in V7.6) in Chrome (needs `npm i playwright`).
 
 ## V7.4
 - **Fast Entry effort hours.** Each ticket row shows every assigned consultant with their logged hours and the ticket's total. Type your hours in the "(you)" box and the total updates as you type. Saving writes one Activity History row per ticket (same 12 columns) under your name and the chosen work date. Tracker and Ticket Assignments columns are unchanged.

@@ -304,7 +304,7 @@ const TrackerStore = (() => {
     const readOnly=isLegacy(v);
     const rows=activeItems(entriesFrom(readOnly?legacyView(v):v),lifeMap).map(x=>{const rec=am.get(x.row['Entry ID']),r=withAssignments(x.row,rec?.raw);r.sheet_row=x.idx;r.assignment_row=rec?rec.idx:null;return r}),events=[];
     // sheet_row lets later saves read only the rows they change (verified before writing).
-    if(hv)for(let i=1;i<hv.length;i++)if(hv[i][0]){const e=mapEvent(hv[i]);e.sheet_row=i;events.push(e)}
+    if(hv)for(let i=1;i<hv.length;i++)if(hv[i][0]&&!isDeleted(hv[i])){const e=mapEvent(hv[i]);e.sheet_row=i;events.push(e)}
     // Preserve each physical record and its own revision for the maintenance panel.
     // duplicateTickets() only mutates rows when a ticket number repeats, so the
     // memory-heavy copy is made only in that (read-only) case.
@@ -484,27 +484,37 @@ const TrackerStore = (() => {
   // "Daily hours" editor). Existing Activity History rows keep their columns; the hours
   // (and note) cells change and the row's Changed Fields JSON records the old value.
   const EFFORT_LIMIT=100;
+  // Deleted effort entries stay in Activity History (audit) with Action "deleted" and no hours.
+  const DELETED='deleted';
+  const isDeleted=row=>norm(row?.[5])===DELETED;
+  // An entry that recorded ticket field changes is part of the ticket's audit trail.
+  function ticketChangeKeys(json){let c={};try{c=JSON.parse(json||'{}')||{}}catch{return ['?']}return Object.keys(c).filter(k=>!['Effort Hours','Deleted','Notice'].includes(k))}
   function effortValue(v,{allowZero=true}={}){
     const t=str(v).trim();if(t==='')return '';
     const n=Number(t);
     if(!/^\d+(\.\d{1,2})?$/.test(t)||!Number.isFinite(n)||n<0||n>24||(!allowZero&&n===0))throw Error('Hours must be between 0 and 24 (max 2 decimals).');
     return n;
   }
-  async function saveEffort({actor,entry_id,sheet_row,updates=[],adds=[]}={}){
+  async function saveEffort({actor,entry_id,sheet_row,updates=[],adds=[],deletes=[]}={}){
     if(busy)throw Error('Wait for the current save to finish.');
     actor=str(actor).trim();entry_id=str(entry_id).trim();
     if(!actor||actor.length>100)throw Error('Enter your name before changing effort.');
     if(!entry_id)throw Error('Select a ticket.');
-    if(!Array.isArray(updates)||!Array.isArray(adds)||updates.length+adds.length===0)throw Error('No effort changes to save.');
-    if(updates.length+adds.length>EFFORT_LIMIT)throw Error('Save up to '+EFFORT_LIMIT+' effort changes at a time.');
+    if(!Array.isArray(updates)||!Array.isArray(adds)||!Array.isArray(deletes)||updates.length+adds.length+deletes.length===0)throw Error('No effort changes to save.');
+    if(updates.length+adds.length+deletes.length>EFFORT_LIMIT)throw Error('Save up to '+EFFORT_LIMIT+' effort changes at a time.');
     const t=today();
+    const dels=deletes.map(u=>{
+      if(!u||!str(u.log_id))throw Error('Invalid effort entry.');
+      return {log_id:str(u.log_id),source:str(u.original_entry_id||''),row:Number.isInteger(u.sheet_row)?u.sheet_row:null,old_hours:u.old_hours===''||u.old_hours==null?'':Number(u.old_hours),old_note:u.old_note==null?null:str(u.old_note),remove:true};
+    });
     const ups=updates.map((u,i)=>{
       if(!u||!str(u.log_id))throw Error('Invalid effort entry.');
       const hours=effortValue(u.hours);
       if(str(u.note).length>32000)throw Error('Note is too long.');
       return {log_id:str(u.log_id),source:str(u.original_entry_id||''),row:Number.isInteger(u.sheet_row)?u.sheet_row:null,hours,note:u.note==null?null:str(u.note).trim(),old_hours:u.old_hours===''||u.old_hours==null?'':Number(u.old_hours),old_note:u.old_note==null?null:str(u.old_note)};
     });
-    if(new Set(ups.map(u=>u.log_id)).size!==ups.length)throw Error('An effort entry appears more than once.');
+    if(new Set([...ups,...dels].map(u=>u.log_id)).size!==ups.length+dels.length)throw Error('An effort entry appears more than once.');
+    ups.push(...dels);
     const news=adds.map(x=>{
       const hours=effortValue(x?.hours,{allowZero:false});
       if(hours==='')throw Error('Enter hours for each new entry.');
@@ -546,7 +556,9 @@ const TrackerStore = (() => {
         if(norm(raw[4])!==norm(actor))throw Error('You can change only your own effort entries.');
         if(str(raw[1])!==entry_id&&str(raw[1])!==u.source)throw Error('Effort entry '+u.log_id+' belongs to another ticket. Refresh.');
         const cur=raw[7]===''||raw[7]==null?'':Number(raw[7]);
+        if(isDeleted(raw))throw Error('An effort entry was already deleted. Refresh.');
         if(cur!==u.old_hours||(u.old_note!=null&&str(raw[6])!==u.old_note))throw Error('An effort entry was changed by someone else. Refresh and try again.');
+        if(u.remove&&ticketChangeKeys(raw[11]).length)throw Error('The entry on '+dateText(raw[2])+' also records ticket changes ('+ticketChangeKeys(raw[11]).join(', ')+'), so it cannot be deleted. Set its hours to 0 instead.');
         u.raw=raw;
       }
       const row=mapRow(ticket.values[0]);
@@ -560,6 +572,12 @@ const TrackerStore = (() => {
       for(const u of ups){
         let changes={};try{changes=JSON.parse(u.raw[11]||'{}')||{}}catch{}
         if(typeof changes!=='object'||Array.isArray(changes))changes={};
+        if(u.remove){
+          changes.Deleted=[str(u.old_hours)===''?'no hours':str(u.old_hours)+' h','deleted by '+actor+' '+stamp];
+          let json=JSON.stringify(changes);if(json.length>32000)json=JSON.stringify({Deleted:changes.Deleted});
+          u.range.values=[[u.raw[0],u.raw[1],u.raw[2],u.raw[3],u.raw[4],DELETED,u.raw[6],'',u.raw[8],u.raw[9],u.raw[10],json]];
+          u.range.load('values');continue;
+        }
         const prior=changes['Effort Hours'];
         if(u.hours!==u.old_hours)changes['Effort Hours']=[Array.isArray(prior)?prior[0]:str(u.old_hours),str(u.hours)+' (corrected '+stamp+')'];
         const note=u.note!==null&&u.note!==str(u.raw[6])?safe(u.note):null;
@@ -574,9 +592,10 @@ const TrackerStore = (() => {
       }
       await ctx.sync();
       const events=[];
-      for(const u of ups){if(str(u.range.values[0][0])!==u.log_id)throw Error('Could not verify '+u.log_id+'.');events.push(placed(mapEvent(u.range.values[0]),u.row))}
+      const deleted=[];
+      for(const u of ups){if(str(u.range.values[0][0])!==u.log_id)throw Error('Could not verify '+u.log_id+'.');if(u.remove){if(!isDeleted(u.range.values[0]))throw Error('Could not verify deletion of '+u.log_id+'.');deleted.push(u.log_id)}else events.push(placed(mapEvent(u.range.values[0]),u.row))}
       if(slot){slot.values.forEach((v,i)=>{if(str(v[0])!==values[i][0])throw Error('Could not verify new effort entries.');events.push(placed(mapEvent(v),hl+i))})}
-      return {ok:true,entry_id,events,warning:''};
+      return {ok:true,entry_id,events,deleted,warning:''};
     })}catch(e){
       if(!writing)throw e;
       return {ok:false,events:[],warning:'Effort changes may be partly saved. Refresh and check Activity History before retrying. '+e.message};
@@ -787,7 +806,7 @@ const TrackerStore = (() => {
       if(tr&&!ticketKey(tr['Ticket Number']))throw Error('Keep a ticket with a valid client ticket number.');
       // A different populated client number may be a different ticket, not a duplicate.
       if(tr&&ticketKey(sr['Ticket Number'])&&ticketKey(sr['Ticket Number'])!==ticketKey(tr['Ticket Number']))throw Error('Different client ticket numbers cannot be merged. Correct the mistaken number first or archive an unused row.');
-      const sourceHistory=(hv||[]).slice(1).filter(row=>row[0]&&resolveLifecycle(str(row[1]),lifeMap)===source_id);
+      const sourceHistory=(hv||[]).slice(1).filter(row=>row[0]&&!isDeleted(row)&&resolveLifecycle(str(row[1]),lifeMap)===source_id);
       if(!target&&sourceHistory.length)throw Error('This ticket has activity history. Merge it into the correct ticket to preserve all consultant effort.');
       if(!target&&[...lifeMap.values()].some(e=>e.target&&resolveLifecycle(e.id,lifeMap)===source_id))throw Error('This entry already retains merged tickets. Merge it into another retained ticket.');
       const pairs=tr?cleanPairs([...tr.assignments,...sr.assignments]):[];
@@ -837,6 +856,6 @@ const TrackerStore = (() => {
     })}catch(e){if(!phase)throw e;return {ok:false,warning:'Ticket management may have partially completed. Refresh, inspect Ticket Lifecycle and assignments, then review before retrying. '+e.message}}
     finally{busy=false}
   }
-  return {read,save,saveBatch,saveEffort,retire,LH,lifecycleRecords,resolveLifecycle,BATCH_LIMIT,ticketKey,DH,HEADERS,HH,updated,mapRow,entriesFrom,choices,mon,dateText,classify,pending,AH,assignmentRecords,cleanPairs,summaries,legacyPairs,withAssignments,assigned,modulesFor,pairText,nextEntryId,effortReport,validHours,mapEvent};
+  return {read,save,saveBatch,saveEffort,retire,ticketChangeKeys,LH,lifecycleRecords,resolveLifecycle,BATCH_LIMIT,ticketKey,DH,HEADERS,HH,updated,mapRow,entriesFrom,choices,mon,dateText,classify,pending,AH,assignmentRecords,cleanPairs,summaries,legacyPairs,withAssignments,assigned,modulesFor,pairText,nextEntryId,effortReport,validHours,mapEvent};
 })();
 if(typeof module!=='undefined')module.exports=TrackerStore;

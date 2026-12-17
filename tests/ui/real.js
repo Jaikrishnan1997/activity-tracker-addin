@@ -11,7 +11,7 @@ module.exports=async function real(root,{N=6,E=4,actor='Ravi',extra=''}={}){
     book.add('Dropdown Values').cells.push(DH.slice(),['Incident','MM','U','Anu','Open','Consultant','P'],['Request','SD','','Ravi','Closed','Client','']);
     var h=book.add('Activity History');h.cells.push(HH.slice());for(var i=0;i<${E};i++)h.cells.push(['LOG-'+i,'TRK-0001',i%2?yday:today,'2026-12-01T10:00:00Z',i%2?'Ravi':'Anu','edit','note '+i,2,'','Open','Consultant','{}']);
     book.add('Ticket Assignments').cells.push(AH.slice());
-    window.__book=book;window.Excel={run:fn=>{var c=M.__ctx(book);return fn(c)}};
+    window.__book=book;window.__created=[];window.Excel={run:fn=>{var c=M.__ctx(book);return fn(c)},createWorkbook:b=>{window.__created.push(b);return Promise.resolve()}};
     window.Office={onReady:cb=>{setTimeout(()=>cb({host:'Excel'}))},HostType:{Excel:'Excel'},context:{},EventType:{}};
     try{localStorage.setItem('trackerActor',${JSON.stringify(actor)})}catch(e){}
     ${extra}
@@ -19,7 +19,7 @@ module.exports=async function real(root,{N=6,E=4,actor='Ravi',extra=''}={}){
   const server=http.createServer((req,res)=>{const p=path.join(root,decodeURIComponent(req.url.split('?')[0]));fs.readFile(p,(e,b)=>{if(e){res.writeHead(404);res.end();return}res.writeHead(200,{'content-type':p.endsWith('.html')?'text/html':p.endsWith('.js')?'text/javascript':'image/png'});res.end(b)})}).listen(0);
   const port=server.address().port;
   const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
-  const page=await browser.newPage({viewport:{width:1300,height:900}});
+  const page=await browser.newPage({viewport:{width:1300,height:900},acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('dialog',d=>{errors.push('DIALOG '+d.message());d.dismiss()});
   await page.route(/officeapis|office\.js/,r=>r.fulfill({contentType:'text/javascript',body:stub}));
   await page.goto(`http://127.0.0.1:${port}/index.html`);

@@ -160,6 +160,44 @@ test('effort editor: stale row hints fall back to lookup', async () => {
   assert.strictEqual(book.sheets.get('Activity History').cells[mine.sheet_row][7], 2);
 });
 
+test('effort editor: delete own entry (kept as audit, excluded everywhere)', async () => {
+  const book = workbook(3, 4); install(book);
+  book.sheets.get('Activity History').cells.forEach((r, i) => { if (i) r[11] = '{}'; });
+  const d = await S.read();
+  const mine = d.events.find(e => e.actor === 'Ravi' && e.entry_id === 'TRK-0001');
+  const res = await S.saveEffort({ actor: 'Ravi', entry_id: 'TRK-0001', deletes: [{ log_id: mine.id, sheet_row: mine.sheet_row, old_hours: mine.hours, old_note: mine.note }] });
+  assert.ok(res.ok, res.warning);
+  assert.deepStrictEqual(res.deleted, [mine.id]);
+  const row = book.sheets.get('Activity History').cells[mine.sheet_row];
+  assert.strictEqual(row[5], 'deleted'); assert.strictEqual(row[7], '');
+  assert.ok(JSON.parse(row[11]).Deleted[0] === '1.5 h');
+  assert.strictEqual(book.sheets.get('Activity History').cells[0].length, 12, 'same columns');
+  const again = await S.read();
+  assert.ok(!again.events.some(e => e.id === mine.id));
+  assert.strictEqual(S.effortReport(again.events).tickets.get('TRK-0001').hours, 1.5);
+  await assert.rejects(S.saveEffort({ actor: 'Ravi', entry_id: 'TRK-0001', deletes: [{ log_id: mine.id, sheet_row: mine.sheet_row, old_hours: mine.hours }] }), /already deleted/);
+});
+
+test('effort editor: entry recording ticket changes cannot be deleted; others\' cannot be deleted', async () => {
+  const book = workbook(3, 4); install(book);
+  const d = await S.read();
+  const other = d.events.find(e => e.actor === 'Anu' && e.entry_id === 'TRK-0001');
+  await assert.rejects(S.saveEffort({ actor: 'Ravi', entry_id: 'TRK-0001', deletes: [{ log_id: other.id, sheet_row: other.sheet_row, old_hours: other.hours }] }), /own/);
+  // fixture rows carry a Status change in Changed Fields
+  await assert.rejects(S.saveEffort({ actor: 'Anu', entry_id: 'TRK-0001', deletes: [{ log_id: other.id, sheet_row: other.sheet_row, old_hours: other.hours, old_note: other.note }] }), /ticket changes/);
+});
+
+test('archive allowed when only deleted history remains', async () => {
+  const book = workbook(3, 0); install(book);
+  let d = await S.read(); const r = d.rows[2];
+  const res = await S.save({ mode: 'edit', 'Entry ID': r['Entry ID'], revision: r.revision, assignment_revision: '', actor: 'Anu', activity_date: TODAY, note: '', hours: '1', log_only: true });
+  d = await S.read(); const e = d.events[0];
+  await S.saveEffort({ actor: 'Anu', entry_id: r['Entry ID'], deletes: [{ log_id: e.id, sheet_row: e.sheet_row, old_hours: e.hours, old_note: e.note }] });
+  d = await S.read(); const m = d.maintenanceRows.find(x => x['Entry ID'] === r['Entry ID']);
+  const out = await S.retire({ actor: 'Anu', source_id: m['Entry ID'], source_revision: m.revision, source_assignment_revision: '', reason: 'unused' });
+  assert.ok(out.ok, out.warning);
+});
+
 test('quick daily log uses row hint (few syncs) and falls back when stale', async () => {
   const book = workbook(2000, 10); install(book);
   const d = await S.read(); const r = d.rows[1500];
