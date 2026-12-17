@@ -52,7 +52,7 @@ const ExpandedTracker = (() => {
             if(session!==s)return;
             const req=parse(arg.message);
             if(!isExpected(req,token,'request',arg.origin,location.origin)||typeof req.id!=='string'||req.id.length>80)return;
-            if(!['connect','read','save','saveBatch','close'].includes(req.op))return;
+            if(!['connect','read','save','saveBatch','retire','close'].includes(req.op))return;
             if(s.handled.has(req.id))return; // Never replay a save.
             s.handled.add(req.id);if(s.handled.size>10000){report('Expanded session limit reached. Close and reopen.');close(s,true);return}
             s.queue=s.queue.then(async()=>{
@@ -71,7 +71,7 @@ const ExpandedTracker = (() => {
                 else {
                   if(!req.payload||typeof req.payload!=='object'||Array.isArray(req.payload))throw Error('Invalid activity update.');
                   writeInFlight=true;
-                  try{output=await (req.op==='saveBatch'?backend.saveBatch(req.payload):backend.save(req.payload))}finally{writeInFlight=false;if(session!==s)onClose?.()}
+                  try{output=await (req.op==='saveBatch'?backend.saveBatch(req.payload):req.op==='retire'?backend.retire(req.payload):backend.save(req.payload))}finally{writeInFlight=false;if(session!==s)onClose?.()}
                 }
                 send(req.id,true,output);
               }catch(e){send(req.id,false,null,errorMessage(e))}
@@ -110,7 +110,7 @@ const ExpandedTracker = (() => {
       if(!registered)return Promise.reject(Error('Connect to the open Excel workbook first.'));
       const id=uuid();
       return new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>{pending.delete(id);reject(Error((op==='save'||op==='saveBatch')?'Save result was not received. Refresh Excel and verify the ticket / history before attempting another save.':'Workbook connection timed out. Reopen the expanded view from Excel.'))},op==='saveBatch'?Math.max(timeout,90000):timeout);
+        const timer=setTimeout(()=>{pending.delete(id);reject(Error((op==='save'||op==='saveBatch'||op==='retire')?'Save result was not received. Refresh Excel and verify the ticket / history before attempting another save.':'Workbook connection timed out. Reopen the expanded view from Excel.'))},(op==='saveBatch'||op==='retire')?Math.max(timeout,90000):timeout);
         pending.set(id,{resolve,reject,timer});
         try{ui.messageParent(JSON.stringify({channel:CHANNEL,token,kind:'request',id,op,payload,preferences:prefs(getPreferences())}))}
         catch(e){clearTimeout(timer);pending.delete(id);reject(Error(errorMessage(e)))}
@@ -121,7 +121,7 @@ const ExpandedTracker = (() => {
       if(!registered)throw Error('Close the expanded window using Excel’s close button.');
       ui.messageParent(JSON.stringify({channel:CHANNEL,token,kind:'request',id:uuid(),op:'close',preferences:prefs(getPreferences())}));
     }
-    return {connect,close,read:()=>call('read'),save:data=>call('save',data),saveBatch:data=>call('saveBatch',data)};
+    return {connect,close,read:()=>call('read'),save:data=>call('save',data),saveBatch:data=>call('saveBatch',data),retire:data=>call('retire',data)};
   }
   return {expandedToken,createHost,createClient};
 })();

@@ -7,7 +7,7 @@ const FastEntry=(()=>{
   const required=['Ticket Number','Ticket Description','Created Date','Type'];
   const pairs=r=>r.assignments||TrackerStore.legacyPairs(r);
   const blank=v=>['','-','unknown','not specified'].includes(norm(v));
-  const missing=(r,k)=>k==='assignments'?!!r.assignment_review||!pairs(r).length||pairs(r).some(p=>blank(p.module)||blank(p.person)):blank(r[k]);
+  const missing=(r,k)=>k==='Pending With'&&TrackerStore.classify(r.Status)!=='Open'?false:k==='assignments'?!!r.assignment_review||!pairs(r).length||pairs(r).some(p=>blank(p.module)||blank(p.person)):blank(r[k]);
   const core=[...required,'assignments','Status','Pending With','Requested by','Project'];
   const drafts=new Map(),limit=200,pageSize=25;
   let api,busy=false,page=0,serial=0,visible=[],stamp='',uncertain=null;
@@ -37,7 +37,7 @@ const FastEntry=(()=>{
       #fast td :focus-visible{outline:2px solid var(--blue);outline-offset:-1px}
       #fast .fe-pair{display:flex;gap:4px;margin-bottom:3px}
       #fast td button{padding:4px 7px;font-size:12px}
-      #fast td button[data-act=undo]{margin-top:5px;display:block}
+      #fast td button:is([data-act=undo],[data-act=manage],[data-act=existing]){margin-top:5px;display:block}
       #fast td button[hidden],#fast [hidden]{display:none}
       #fastNote{font-size:13px;line-height:1.5;margin-bottom:8px;overflow-wrap:anywhere}
       #fastNote.error,#fast .fe-alert{color:#a33b1f}
@@ -104,8 +104,8 @@ const FastEntry=(()=>{
       (!k||(k==='any'?core.some(f=>missing(r,f)):k==='either'?required.slice(0,2).some(f=>missing(r,f)):missing(r,k))));
     return {rows,invalid};
   }
-  function select(k,v,label,placeholder='Select'){
-    return `<select data-field="${k}" aria-label="${html(label)}">${options(data().options[k]||[],v,placeholder)}</select>`;
+  function select(k,v,label,placeholder='Select',disabled=false){
+    return `<select data-field="${k}" aria-label="${html(label)}" ${disabled?'disabled':''}>${options(data().options[k]||[],v,placeholder)}</select>`;
   }
   function pairRow(p,label){
     return `<div class="fe-pair">${select('Module',p.module,label+' Module','Module')}${select('Assigned To',p.person,label+' Consultant','Consultant')}<button class="secondary" data-act="remove" aria-label="Remove assignment">×</button></div>`;
@@ -117,12 +117,19 @@ const FastEntry=(()=>{
       return (r.assignment_review?`<div class="fe-alert">${html(r.assignment_review)}</div>`:'')+
         (list.length?list:[{}]).map(p=>pairRow(p,label)).join('')+'<button class="secondary" data-act="pair">+ Assignment</button>';
     }
+    const state=TrackerStore.classify(r.Status);
+    if(k==='Pending With')return select(k,state==='Done'?'-':v,name,state==='Open'?'Select':'Not applicable',state!=='Open');
     if(lists.includes(k))return select(k,v,name);
     const attrs=`data-field="${k}" aria-label="${html(name)}"`;
     if(k.endsWith('Description'))return `<textarea ${attrs} rows="2">${html(v)}</textarea>`;
     const date=k.endsWith(' Date');
     const valid=!date||!v||(/^\d{4}-\d{2}-\d{2}$/.test(v)&&!isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
-    return `<input type="${date&&valid?'date':'text'}" ${attrs} value="${html(v)}">${valid?'':'<div class="fe-alert">Use YYYY-MM-DD</div>'}`;
+    return `<input type="${date&&valid?'date':'text'}" ${attrs} value="${html(k==='Pending With Business Date'&&state==='Done'?'':v)}" ${k==='Pending With Business Date'&&state!=='Open'?'disabled':''}>${valid?'':'<div class="fe-alert">Use YYYY-MM-DD</div>'}`;
+  }
+  function duplicate(row,ref){
+    const key=TrackerStore.ticketKey(ref);
+    if(!key)return null;
+    return (data().maintenanceRows||data().rows).find(r=>r['Entry ID']!==row.base?.['Entry ID']&&TrackerStore.ticketKey(r['Ticket Number'])===key);
   }
   function draw(target){
     if(!drafts.size)review=false;
@@ -136,10 +143,10 @@ const FastEntry=(()=>{
     const grid=id('fastGrid');
     grid.innerHTML=visible.length?`<table><thead><tr><th>Entry ID</th>${fields.map(k=>'<th>'+(k==='assignments'?'Module &amp; consultant':k)+'</th>').join('')}</tr></thead><tbody>${visible.map(({key,base,label,changes},i)=>{
       const r={...base,...changes};
-      return `<tr data-index="${i}" class="${drafts.has(key)?'fe-changed':''}"><td>${html(label)}<br><button data-act="undo" class="secondary" ${drafts.has(key)?'':'hidden'}>${base?'Undo row':'Remove'}</button></td>${fields.map(k=>'<td>'+cell(k,r,label)+'</td>').join('')}</tr>`;
+      return `<tr data-index="${i}" class="${drafts.has(key)?'fe-changed':''}"><td>${html(label)}<br><button data-act="undo" class="secondary" ${drafts.has(key)?'':'hidden'}>${base?'Undo row':'Remove'}</button>${base?'<button class="secondary" data-act="manage">Remove / merge</button>':'<button class="secondary" data-act="existing" '+(duplicate({base},r['Ticket Number'])?'':'hidden')+'>Open existing</button>'}</td>${fields.map(k=>'<td>'+cell(k,r,label)+'</td>').join('')}</tr>`;
     }).join('')}</tbody></table>`:'<p class="empty">No matching tickets.</p>';
     grid.scrollTop=0;
-    if(data().readOnly)grid.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=true);
+    if(data().readOnly)grid.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=!(el.dataset.act==='manage'&&data().maintenanceAllowed));
     id('fastRange').textContent=invalid&&!review?'Created from must be on or before Created to.':(entries.length?`${first+1}–${first+visible.length} of `:'')+entries.length+(review?' changed rows':' rows');
     id('fastPrev').disabled=!first;id('fastNext').disabled=first+pageSize>=entries.length;
     update();
@@ -158,6 +165,8 @@ const FastEntry=(()=>{
   function click(e){
     const btn=e.target.closest('button[data-act]');if(!btn||busy)return;
     const row=visible[btn.closest('tr').dataset.index];
+    if(btn.dataset.act==='manage'){api.openManage?.(row.label,row.changes['Ticket Number']||row.base?.['Ticket Number']||'',drafts.has(row.key));return}
+    if(btn.dataset.act==='existing'){const match=duplicate(row,row.changes['Ticket Number']);if(match)api.openExisting?.(match['Entry ID']);return}
     if(btn.dataset.act==='undo'){drafts.delete(row.key);draw(page);return}
     if(btn.dataset.act==='pair'){
       btn.insertAdjacentHTML('beforebegin',pairRow({},row.label));
@@ -178,11 +187,27 @@ const FastEntry=(()=>{
     }else{
       const k=el.dataset.field;
       if(el.value===(base?.[k]??''))delete changes[k];else changes[k]=el.value;
+      if(k==='Status'){
+        const state=TrackerStore.classify(el.value);
+        const owner=tr.querySelector('[data-field="Pending With"]'),date=tr.querySelector('[data-field="Pending With Business Date"]');
+        if(state!=='Open'){
+          const value=state==='Done'?'-':'';
+          if(value===(base?.['Pending With']??''))delete changes['Pending With'];else changes['Pending With']=value;
+          if(base?.['Pending With Business Date'])changes['Pending With Business Date']='';else delete changes['Pending With Business Date'];
+          if(owner){owner.innerHTML=options(data().options['Pending With']||[],value,'Not applicable');owner.value=value;}
+          if(date)date.value='';
+        }
+        if(owner)owner.disabled=state!=='Open';if(date)date.disabled=state!=='Open';
+      }
     }
     const dirty=!base||!!Object.keys(changes).length;
     if(dirty)drafts.set(key,{base,label,changes});else drafts.delete(key);
     tr.classList.toggle('fe-changed',dirty);tr.querySelector('[data-act=undo]').hidden=!dirty;
-    if(!uncertain)note('');
+    if(!uncertain){
+      const match=duplicate(row,changes['Ticket Number']??base?.['Ticket Number']);
+      const open=tr.querySelector('[data-act=existing]');if(open)open.hidden=!match;
+      note(match?'Ticket number already exists on '+match['Entry ID']+'. '+(base?'Use Remove / merge to combine the duplicate safely, or undo this change.':'Open the existing ticket and log your own effort instead.'): '',!!match);
+    }
     update();
   }
   function buildEdits(){
@@ -226,7 +251,7 @@ const FastEntry=(()=>{
       refresh();update();
     }
   }
-  return {mount,refresh,dirty:()=>drafts.size>0,saving:()=>busy};
+  return {mount,refresh,discardRow(id){drafts.delete('id:'+id);stamp='';refresh()},dirty:()=>drafts.size>0,saving:()=>busy};
 })();
 
 globalThis.FastEntry=FastEntry;
