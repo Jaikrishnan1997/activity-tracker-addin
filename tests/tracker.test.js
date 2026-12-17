@@ -1,0 +1,175 @@
+'use strict';
+// Run: node tests/tracker.test.js   (optionally: node tests/tracker.test.js v7)
+const assert = require('assert');
+const path = require('path');
+const { makeBook, install, LIMIT } = require('./excel-mock');
+const dir = process.argv[2] || 'v7';
+const S = require(path.join(__dirname, '..', dir, 'office-backend.js'));
+
+const TODAY = (() => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); })();
+const serial = iso => Date.parse(iso) / 86400000 + 25569;
+
+function workbook(n, events = 0) {
+  const book = makeBook();
+  const t = book.add('Tracker');
+  t.cells.push(S.HEADERS.slice());
+  for (let i = 1; i <= n; i++) {
+    const row = S.HEADERS.map(() => '');
+    const set = (k, v) => { row[S.HEADERS.indexOf(k)] = v; };
+    set('Entry ID', 'TRK-' + String(i).padStart(4, '0')); set('Created Date', serial('2026-11-0' + (1 + i % 9)));
+    set('Type', 'Incident'); set('Module', 'MM'); set('Ticket Number', 'INC' + (100000 + i));
+    set('Ticket Description', 'Posting issue for document ' + i + ' in plant 1000');
+    set('Brief Description', 'Users cannot post goods receipt; error in account determination for movement type 101.');
+    set('Requested by', 'Store user'); set('Assigned To', i % 2 ? 'Anu' : 'Ravi'); set('Status', i % 3 ? 'Open' : 'Closed');
+    set('Pending With', i % 3 ? 'Consultant' : '-'); set('Project', 'Gradient');
+    t.cells.push(row);
+  }
+  const d = book.add('Dropdown Values');
+  d.cells.push(S.DH.slice(), ['Incident', 'MM', 'Store user', 'Anu', 'Open', 'Consultant', 'Gradient'], ['Request', 'SD', '', 'Ravi', 'Closed', 'Client', '']);
+  const h = book.add('Activity History');
+  h.cells.push(S.HH.slice());
+  for (let i = 0; i < events; i++) h.cells.push(['LOG-' + i, 'TRK-' + String(1 + i % n).padStart(4, '0'), '2026-12-01', '2026-12-01T10:00:00Z', i % 2 ? 'Anu' : 'Ravi', 'edit', 'Worked on analysis and test ' + i, 1.5, 'Anu', 'Open', 'Consultant', '{"Status":["Open","In Progress"]}']);
+  const a = book.add('Ticket Assignments');
+  a.cells.push(S.AH.slice());
+  return book;
+}
+
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+
+test('read small workbook', async () => {
+  const book = workbook(10, 5); install(book);
+  const d = await S.read();
+  assert.strictEqual(d.rows.length, 10);
+  assert.strictEqual(d.events.length, 5);
+  assert.ok(!d.readOnly, d.notice);
+});
+
+test('daily log save (log_only) appends history', async () => {
+  const book = workbook(5); install(book);
+  const d = await S.read(); const r = d.rows[0];
+  const res = await S.save({ mode: 'edit', 'Entry ID': r['Entry ID'], revision: r.revision, assignment_revision: r.assignment_revision, actor: 'Anu', activity_date: TODAY, note: 'x', hours: '2', log_only: true });
+  assert.ok(res.ok && !res.warning, res.warning);
+  assert.strictEqual(book.sheets.get('Activity History').usedRows(), 2);
+});
+
+test('Fast Entry: hours-only rows log effort per ticket, tracker untouched', async () => {
+  const book = workbook(5, 2); install(book);
+  const before = JSON.stringify(book.sheets.get('Tracker').cells);
+  const d = await S.read();
+  const edits = d.rows.slice(0, 3).map(r => ({ mode: 'edit', entry_id: r['Entry ID'], revision: r.revision, assignment_revision: r.assignment_revision || '', hours: '1.25' }));
+  const res = await S.saveBatch({ actor: 'Ravi', edits, activity_date: TODAY });
+  assert.ok(res.ok, res.warning);
+  assert.strictEqual(res.events.length, 3);
+  assert.strictEqual(JSON.stringify(book.sheets.get('Tracker').cells), before);
+  const h = book.sheets.get('Activity History').cells;
+  assert.strictEqual(h.length, 6);
+  assert.deepStrictEqual(h.slice(3).map(r => [r[1], r[4], r[7], r[2]]), ['TRK-0001', 'TRK-0002', 'TRK-0003'].map(id => [id, 'Ravi', 1.25, TODAY]));
+  const again = await S.read();
+  const rep = S.effortReport(again.events);
+  assert.strictEqual(rep.tickets.get('TRK-0001').hours, 1.5 + 1.25);
+});
+
+test('Fast Entry: status change + hours in one row', async () => {
+  const book = workbook(3); install(book);
+  const d = await S.read(); const r = d.rows[0];
+  const res = await S.saveBatch({ actor: 'Anu', activity_date: TODAY, edits: [{ mode: 'edit', entry_id: r['Entry ID'], revision: r.revision, assignment_revision: '', Status: 'Closed', hours: '3' }] });
+  assert.ok(res.ok, res.warning);
+  assert.strictEqual(book.sheets.get('Tracker').get(1, S.HEADERS.indexOf('Status')), 'Closed');
+  assert.strictEqual(res.events[0].hours, 3);
+  assert.strictEqual(res.events[0].status, 'Closed');
+});
+
+test('Fast Entry: hours-only row is not blocked by a stale revision', async () => {
+  const book = workbook(3); install(book);
+  const d = await S.read(); const r = d.rows[1];
+  book.sheets.get('Tracker').set(2, S.HEADERS.indexOf('Requested by'), 'Someone else');
+  const res = await S.saveBatch({ actor: 'Anu', activity_date: TODAY, edits: [{ mode: 'edit', entry_id: r['Entry ID'], revision: r.revision, assignment_revision: '', hours: '1' }] });
+  assert.ok(res.ok, res.warning);
+});
+
+test('Fast Entry: invalid hours rejected before writing', async () => {
+  const book = workbook(3); install(book);
+  const d = await S.read(); const r = d.rows[0];
+  for (const hours of ['25', '-1', 'abc', '0']) {
+    await assert.rejects(S.saveBatch({ actor: 'Anu', activity_date: TODAY, edits: [{ mode: 'edit', entry_id: r['Entry ID'], revision: r.revision, assignment_revision: '', hours }] }), /hours/i);
+  }
+  assert.strictEqual(book.sheets.get('Activity History').usedRows(), 1);
+});
+
+test('Fast Entry: new row with hours', async () => {
+  const book = workbook(3); install(book);
+  await S.read();
+  const res = await S.saveBatch({ actor: 'Anu', activity_date: TODAY, edits: [{ mode: 'add', 'Ticket Number': 'INC999', 'Ticket Description': 'New one', 'Created Date': TODAY, Type: 'Incident', hours: '0.5' }] });
+  assert.ok(res.ok, res.warning);
+  assert.strictEqual(res.rows[0]['Entry ID'], 'TRK-0004');
+  assert.strictEqual(res.events[0].entry_id, 'TRK-0004');
+  assert.strictEqual(res.events[0].action, 'add');
+});
+
+test('new ticket via single save', async () => {
+  const book = workbook(3); install(book);
+  const res = await S.save({ mode: 'add', actor: 'Anu', activity_date: TODAY, note: '', hours: '', 'Ticket Number': 'INC777', 'Ticket Description': 'X', 'Created Date': TODAY, Type: 'Request', assignments: [{ module: 'MM', person: 'Anu' }] });
+  assert.ok(res.ok && !res.warning, res.warning);
+  assert.strictEqual(res.id, 'TRK-0004');
+});
+
+test('Manage entries: archive unused ticket still works', async () => {
+  const book = workbook(4); install(book);
+  const d = await S.read(); const r = d.maintenanceRows[3];
+  const res = await S.retire({ actor: 'Anu', source_id: r['Entry ID'], source_revision: r.revision, source_assignment_revision: r.assignment_revision || '', reason: 'test' });
+  assert.ok(res.ok, res.warning);
+  assert.strictEqual((await S.read()).rows.length, 3);
+});
+
+test('large workbook: 30k tickets + 60k history read under 5 MB per sync', async () => {
+  const book = workbook(30000, 60000); install(book);
+  const t = Date.now();
+  const d = await S.read();
+  assert.strictEqual(d.rows.length, 30000);
+  assert.strictEqual(d.events.length, 60000);
+  assert.ok(book.maxBytes <= LIMIT, 'max sync bytes ' + book.maxBytes);
+  console.log(`    read 30k/60k: ${Date.now() - t} ms, ${book.syncs} syncs, largest sync ${(book.maxBytes / 1e6).toFixed(2)} MB`);
+});
+
+test('large workbook: single save reads only keys + target row', async () => {
+  const book = workbook(30000, 60000); install(book);
+  const d = await S.read(); const r = d.rows[29999];
+  book.syncs = 0; book.maxBytes = 0;
+  const t = Date.now();
+  const res = await S.save({ mode: 'edit', 'Entry ID': r['Entry ID'], revision: r.revision, assignment_revision: r.assignment_revision, actor: 'Anu', activity_date: TODAY, note: 'done', hours: '1', log_only: true });
+  assert.ok(res.ok && !res.warning, res.warning);
+  assert.ok(book.maxBytes <= LIMIT);
+  console.log(`    save on 30k: ${Date.now() - t} ms, ${book.syncs} syncs, largest sync ${(book.maxBytes / 1e6).toFixed(2)} MB`);
+});
+
+test('large workbook: Fast Entry batch of 50 hours rows', async () => {
+  const book = workbook(30000, 1000); install(book);
+  const d = await S.read();
+  book.syncs = 0; book.maxBytes = 0;
+  const edits = d.rows.slice(100, 150).map(r => ({ mode: 'edit', entry_id: r['Entry ID'], revision: r.revision, assignment_revision: '', hours: '2' }));
+  const res = await S.saveBatch({ actor: 'Ravi', activity_date: TODAY, edits });
+  assert.ok(res.ok, res.warning);
+  assert.strictEqual(res.events.length, 50);
+  assert.ok(book.maxBytes <= LIMIT);
+  console.log(`    batch 50 on 30k: ${book.syncs} syncs, largest sync ${(book.maxBytes / 1e6).toFixed(2)} MB`);
+});
+
+test('large workbook: 1 lakh tickets + 2.5 lakh history readable', async () => {
+  const book = workbook(100000, 250000); install(book);
+  const t = Date.now();
+  const d = await S.read();
+  assert.strictEqual(d.rows.length, 100000);
+  assert.ok(book.maxBytes <= LIMIT);
+  global.gc?.();console.log(`    read 1L/2.5L: heap ${(process.memoryUsage().heapUsed/1e6).toFixed(0)} MB (incl. mock workbook), ${Date.now() - t} ms, ${book.syncs} syncs, largest sync ${(book.maxBytes / 1e6).toFixed(2)} MB`);
+});
+
+(async () => {
+  let failed = 0;
+  for (const [name, fn] of tests) {
+    try { await fn(); console.log('ok  ', name); }
+    catch (e) { failed++; console.log('FAIL', name, '\n     ', String(e.message || e).split('\n')[0]); }
+  }
+  console.log(failed ? failed + ' failed' : 'all passed');
+  process.exitCode = failed ? 1 : 0;
+})();

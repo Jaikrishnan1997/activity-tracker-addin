@@ -1,4 +1,13 @@
-# Support Activity Tracker V3 — Excel Online add-in
+# Support Activity Tracker — Excel Online add-in (V7.4)
+
+## What's new in V7.4
+- **Fast Entry effort hours.** Each ticket row shows every assigned consultant with their logged hours and the ticket's total. Type your hours in the "(you)" box and the total updates as you type. Saving writes one Activity History row per ticket (same 12 columns) under your name and the chosen work date. Tracker and Ticket Assignments columns are unchanged.
+- **Hours-only Fast Entry rows** don't conflict with other people's ticket edits. Hours must be above 0 and up to 24 (max 2 decimals).
+- **Large workbooks.** Reads are split into chunks under Excel on the web's 5 MB request limit. The row limit is now 3,00,000 per sheet (was 25,000). Saves read only Entry ID and Ticket Number plus the rows being changed, not the full Tracker.
+- **Smoother UI.** Background refresh leaves the screen alone when nothing changed, and large workbooks refresh less often. Searches wait for typing to stop and use cached text. Lookups by Entry ID use an index. Daily history is paged. The attention list shows the 50 oldest items. The ticket picker no longer creates one DOM element per ticket.
+- **Tests:** `node tests/tracker.test.js` (mock Excel workbook with the 5 MB limit enforced, up to 1 lakh tickets and 2.5 lakh history rows).
+
+The app is served both at `/index.html` (root) and `/v7/index.html`, so either installed manifest picks up the update after Excel is refreshed.
 
 This package contains application code only. It does not contain ticket data, credentials, workbook copies or company links. The workbook opened in Excel Online is the data source. No Python, database server, Client ID or Tenant ID is required.
 

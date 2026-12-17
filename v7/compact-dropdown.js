@@ -69,7 +69,10 @@ const TrackerDropdowns=(()=>{
   function source(){
     if(!active)return [];
     const el=active.el;
-    const opts=el.tagName==='SELECT'?[...el.options]:[...(document.getElementById(el.dataset.trackerList)?.options||[])];
+    // A list may supply its options from memory (trackerSource) instead of thousands of DOM nodes.
+    const list=el.tagName==='SELECT'?null:document.getElementById(el.dataset.trackerList);
+    if(typeof list?.trackerSource==='function')return list.trackerSource();
+    const opts=el.tagName==='SELECT'?[...el.options]:[...(list?.options||[])];
     return opts.map(o=>({value:o.value,label:o.label||o.textContent||o.value||'Not specified',disabled:o.disabled}));
   }
   function open(el,typed=false){
