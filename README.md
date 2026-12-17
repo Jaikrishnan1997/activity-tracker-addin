@@ -1,2 +1,31 @@
-# activity-tracker-addin
-Daily Tracker 
+# Support Activity Tracker V3 — Excel Online add-in
+
+This package contains application code only. It does not contain ticket data, credentials, workbook copies or company links. The workbook opened in Excel Online is the data source. No Python, database server, Client ID or Tenant ID is required.
+
+## Deploy on GitHub Pages (first time)
+
+1. This repository is configured for the public GitHub Pages URL `https://jaikrishnan1997.github.io/activity-tracker-addin/`. Obtain company approval before using this externally hosted code with company data; never publish the workbook or exports.
+2. In [Settings → Pages](https://github.com/Jaikrishnan1997/activity-tracker-addin/settings/pages), enable **Deploy from a branch**, select **main / (root)** and save. Wait for Pages deployment to succeed.
+3. Download [manifest.xml](https://jaikrishnan1997.github.io/activity-tracker-addin/manifest.xml) once the site is live. Alternatively, use the [manifest generator](https://jaikrishnan1997.github.io/activity-tracker-addin/manifest-generator.html).
+4. Upload the manifest in Excel Online: Home → Add-ins → Upload My Add-in. Open Activity Tracker from Home. Restore A1 to Entry ID first if the Hello World test changed it.
+5. Each colleague may need to install the add-in individually or IT may deploy the manifest. All colleagues must have appropriate permission to the same shared workbook.
+
+## Workbook and first test
+
+- Use a disposable copy of the migrated Activity Tracker workbook first, not the original live workbook. It must contain the `Tracker` tab with all 19 original headers in row 1, including `Entry ID` in A1. The Hello World test changes A1; restore it if necessary.
+- If your current SharePoint workbook has just 11 sample records, use the separately delivered migrated workbook (136 source-derived records) as a new test copy or reconcile changes with it without overwriting new work.
+- The add-in validates headers, IDs and duplicates. New rows receive unique IDs; existing IDs stay unchanged. Blank or missing status remains Unknown.
+- A first app save creates an `Activity History` worksheet for daily notes and before/after values. This is the only new tab and does not redesign the Tracker. App-saved notes use the user-entered name, not independently authenticated identity. Direct edits in Excel are reflected after refresh but do not generate daily history in the add-in.
+- Save on a test copy: open an existing ticket, edit status or pending owner, enter today's activity and name, save. Check the same row in Excel and check Activity History. Add a test activity and verify a new row. Excel may require extending the existing AutoFilter range manually when adding new records on the non-table tracker. Refresh, then edit a cell directly in Excel and check the add-in refreshes.
+- With AutoSave enabled, Excel handles coauthoring. The app checks loaded row values immediately before edit and writes only fields changed by the user; it checks new rows before appending and uses randomized IDs. This is **best effort**, not a transactional cross-user lock. Concurrent saves at exactly the same time and direct row inserts/sorts can still race; test with two users on a copy and coordinate overlapping edits. If the ticket save succeeds but a history write fails, the UI warns; avoid repeating the ticket save blindly.
+- Manager and consultant dashboards are report views, not authorization roles. All users need normal SharePoint workbook access and use Excel's existing permissions. A user who can edit the workbook can edit all accessible sheet data. This is not intended as a secure immutable audit log.
+
+## Daily usage
+
+Open the shared workbook and add-in, type your name in the header or Updated by field, select a ticket or add an activity, enter the note and optionally effort hours, and save. Refresh reads the same opened workbook; periodic refresh runs every 30 seconds. Date-range and month dashboards summarize ticket creation and resolution dates, current backlog, separate client/consultant pending counts and pending side, and app-logged work. Missing statuses are separately reported rather than assumed open. Existing tracker rows and 19-column format are retained.
+
+Do not share the raw workbook publicly. Share its existing organization-protected SharePoint link with authorized colleagues. The public GitHub Pages address serves application code; it is not the shared workbook and cannot read the workbook when opened as a standalone browser page.
+
+## Release checks
+
+Run `node tests/tracker.test.js` for deterministic validation of row mapping, date conversion, status and pending side classification, existing row preservation and daily update rules. Live Excel, SharePoint coauthoring, and corporate policy still require a test on the shared workbook.

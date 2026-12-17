@@ -1,0 +1,24 @@
+ACTIVITY TRACKER V3.0.1 — ONE-TIME INSTALLATION
+
+Repository: https://github.com/Jaikrishnan1997/activity-tracker-addin
+Published URL (after Pages is enabled): https://jaikrishnan1997.github.io/activity-tracker-addin/
+
+1. Extract the ZIP. In GitHub, sign in as the repository owner, open the Code tab, then Add file > Upload files.
+2. Upload the extracted files and assets/ and tests/ folders to the ROOT of main (do not upload the ZIP itself or a parent folder).
+   The .nojekyll and .gitignore files are optional for browser upload. Keep the folder paths, especially assets/.
+   GitHub may ask whether to replace the existing README.md; replacing the initial placeholder README is intended.
+3. Commit the files. Open Settings > Pages. Under Source, select Deploy from a branch. Choose main and /(root), then Save.
+4. Wait for the deployment to finish. Open https://jaikrishnan1997.github.io/activity-tracker-addin/manifest.xml
+   (download/save the XML file), or use the manifest.xml from this ZIP.
+5. Before using the add-in, open a TEST COPY of the shared Activity Tracker workbook in Excel Online.
+   Check Tracker!A1 = Entry ID. The Hello World sample may have changed it. Restore that header if needed.
+6. In Excel Online, Home > Add-ins > Upload My Add-in. Select manifest.xml.
+   Click Activity Tracker under Home. Enter Your name (or Updated by in the form).
+7. Test an existing update, new line, daily notes, direct cell edits, and two-user coauthoring.
+   Check the separately created Activity History worksheet. Verify before deploying to your team.
+8. Share the organization's protected Excel workbook link with authorized colleagues; each opens it and loads the add-in.
+   The Pages URL alone cannot access Excel; no workbook or client data is uploaded to GitHub.
+
+No Python, BAT file or always-on PC is needed. GitHub Pages serves only static add-in code.
+Excel/SharePoint performs data storage and coauthoring using existing Microsoft 365 access.
+The public Pages code is editable by the repository owner; use only company-approved hosting and keep repository access protected.

@@ -1,0 +1,9 @@
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.sqlite*
+*.db
+migration_archive.json
+.env*
+__pycache__/
