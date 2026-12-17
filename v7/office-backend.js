@@ -90,22 +90,24 @@ const TrackerStore = (() => {
   function mapEvent(v){let changes={};try{changes=JSON.parse(v[11]||'{}')}catch{}return {id:str(v[0]),entry_id:str(v[1]),activity_date:dateText(v[2]),saved_at:str(v[3]),actor:str(v[4]),action:str(v[5]),note:str(v[6]),hours:v[7]===''||v[7]==null||!Number.isFinite(Number(v[7]))||Number(v[7])<0||Number(v[7])>24?null:Number(v[7]),assigned_to:str(v[8]),status:str(v[9]),pending:str(v[10]),changes}}
   function validateHeader(values,expected,name){if(!values.length||!expected.every((h,i)=>str(values[0][i]).trim()===h))throw Error(`Unexpected ${name} headers. Open the correct Activity Tracker workbook. Restore Entry ID in A1 if changed by the Hello World test.`)}
   function entriesFrom(v){validateHeader(v,HEADERS,'Tracker');let seen=new Set();return v.slice(1).map((r,i)=>({raw:r,idx:i+1,row:mapRow(r)})).filter(x=>x.raw.some(c=>c!==''&&c!==null)).map(x=>{if(!x.row['Entry ID'])throw Error(`Row ${x.idx+1} has no Entry ID. Assign a unique ID before using the add-in.`);if(seen.has(x.row['Entry ID']))throw Error(`Duplicate Entry ID ${x.row['Entry ID']}; correct it in Excel.`);seen.add(x.row['Entry ID']);return x})}
-  function updated(obj,previous){let d=previous?Object.fromEntries(HEADERS.map(k=>[k,previous[k]])):Object.fromEntries(HEADERS.map(k=>[k,'']));if(!['add','edit'].includes(obj.mode))throw Error('Invalid save mode.');if(!str(obj.actor).trim())throw Error('Enter your name.');if(str(obj.note).length>32000)throw Error('Daily note must be shorter than 32,000 characters.');if(str(obj.actor).length>100)throw Error('Enter a shorter name.');if(!iso(obj.activity_date)||obj.activity_date>today())throw Error('Select a valid activity date, not in the future.');if(obj.hours!==''&&obj.hours!=null&&(!Number.isFinite(Number(obj.hours))||Number(obj.hours)<0||Number(obj.hours)>24))throw Error('Hours must be between 0 and 24.');
+  function updated(obj,previous,correction=false){let d=previous?Object.fromEntries(HEADERS.map(k=>[k,previous[k]])):Object.fromEntries(HEADERS.map(k=>[k,'']));if(!['add','edit'].includes(obj.mode))throw Error('Invalid save mode.');if(!str(obj.actor).trim())throw Error('Enter your name.');if(str(obj.note).length>32000)throw Error('Daily note must be shorter than 32,000 characters.');if(str(obj.actor).length>100)throw Error('Enter a shorter name.');if(!iso(obj.activity_date)||obj.activity_date>today())throw Error('Select a valid activity date, not in the future.');if(obj.hours!==''&&obj.hours!=null&&(!Number.isFinite(Number(obj.hours))||Number(obj.hours)<0||Number(obj.hours)>24))throw Error('Hours must be between 0 and 24.');
     if(obj.log_only===true){
       if(!previous||obj.mode!=='edit')throw Error('Select an existing ticket to log work.');
       return d;
     }
-    for(let k of EDIT){if(!(k in obj))continue;if(previous&&str(obj[k])===previous[k])continue;let v=str(obj[k]).trim();if(previous&&DATES.has(k)&&!v&&previous[k]&&!iso(previous[k]))continue;if(DATES.has(k)&&v&&v!==previous?.[k]&&!iso(v))throw Error('Invalid date: '+k);if(v.length>32767)throw Error('Value exceeds Excel cell limit: '+k);d[k]=v}
+    for(let k of EDIT){if(!(k in obj))continue;if(previous&&str(obj[k])===previous[k])continue;let v=str(obj[k]).trim();if(!correction&&previous&&DATES.has(k)&&!v&&previous[k]&&!iso(previous[k]))continue;if(DATES.has(k)&&v&&v!==previous?.[k]&&!iso(v))throw Error('Invalid date: '+k);if(v.length>32767)throw Error('Value exceeds Excel cell limit: '+k);d[k]=v}
     if('assignments' in obj){let pairs=cleanPairs(obj.assignments,{strict:true});Object.assign(d,summaries(pairs));}
     const workflowOnly=previous&&obj.mode==='edit'&&!('assignments' in obj)&&
       !EDIT.some(k=>k!=='Status'&&k!=='Pending With'&&k in obj);
-    if(!workflowOnly&&!ticketKey(d['Ticket Number']))throw Error('Enter a ticket number.');
-    if(!workflowOnly&&!str(d['Ticket Description']).trim())throw Error('Enter a ticket description.');
-    if(!workflowOnly&&d.Type&&!TYPES.includes(d.Type))throw Error('Select Request, Incident or Change Request.');
-    if(!previous&&!d['Created Date'])throw Error('Created date is required.');
+    // Corrections can repair one imported field without requiring all other legacy fields.
+    const validate=k=>!workflowOnly&&(!correction||!previous||d[k]!==previous[k]);
+    if(validate('Ticket Number')&&!ticketKey(d['Ticket Number']))throw Error('Enter a ticket number.');
+    if(validate('Ticket Description')&&!str(d['Ticket Description']).trim())throw Error('Enter a ticket description.');
+    if(validate('Type')&&(d.Type||correction)&&!TYPES.includes(d.Type))throw Error('Select Request, Incident or Change Request.');
+    if((!previous||correction&&validate('Created Date'))&&!d['Created Date'])throw Error('Created date is required.');
     if(!previous||d['Created Date']!==previous['Created Date'])d['Created Month']=mon(d['Created Date']);if(!previous||d['Resolved Date']!==previous['Resolved Date'])d['Resolved Month']=mon(d['Resolved Date']);
     if(classify(d.Status)==='Done'&&(!previous||classify(previous.Status)!=='Done')&&!d['Resolved Date']){d['Resolved Date']=obj.activity_date;d['Resolved Month']=mon(obj.activity_date)}if(previous&&classify(previous.Status)==='Done'&&classify(d.Status)!=='Done'){d['Resolved Date']='';d['Resolved Month']=''}
-    if(d['Created Date']&&d['Resolved Date']&&iso(d['Created Date'])&&d['Resolved Date']<d['Created Date'])throw Error('Resolved date cannot precede created date.');
+    if((!correction||!previous||d['Created Date']!==previous['Created Date']||d['Resolved Date']!==previous['Resolved Date'])&&d['Created Date']&&d['Resolved Date']&&iso(d['Created Date'])&&d['Resolved Date']<d['Created Date'])throw Error('Resolved date cannot precede created date.');
     if(pending(d['Pending With'],d.Status)==='Client'&&(!previous||pending(previous['Pending With'],previous.Status)!=='Client')&&!d['Pending With Business Date'])d['Pending With Business Date']=obj.activity_date;
     if(pending(d['Pending With'],d.Status)!=='Client'&&(!previous||pending(previous['Pending With'],previous.Status)==='Client'))d['Pending With Business Date']='';
     d['Pending With Business Ageing']=pending(d['Pending With'],d.Status)==='Client'?age(d['Pending With Business Date']):'';d['Deferred Ageing (Days)']=classify(d.Status)==='Done'?'':age(d['Deferred Date']);
@@ -319,6 +321,154 @@ const TrackerStore = (() => {
       return {ok:true,id,warning:warnings.join(' '),row:withAssignments(mapRow(post.values[0]),savedAssignment),event};
     })}catch(e){if(savedId)return {ok:true,id:savedId,warning:'Tracker update saved; a subsequent operation failed. Refresh and verify assignments and history.'};throw e}finally{busy=false}
   }
-  return {read,save,ticketKey,DH,HEADERS,HH,updated,mapRow,entriesFrom,choices,mon,dateText,classify,pending,AH,assignmentRecords,cleanPairs,summaries,legacyPairs,withAssignments,assigned,modulesFor,pairText,nextEntryId,effortReport,validHours,mapEvent};
+  // Fast Entry edits master data only. Never append a daily update or log effort.
+  const BATCH_LIMIT=200;
+  function planBatch({actor,edits},{v,av,reserved,sl,al}){
+    if(isLegacy(v))throw Error(NOTICE);
+    const items=entriesFrom(v), records=assignmentRecords(av);
+    const duplicate=duplicateTickets(items.map(x=>x.row));
+    if(duplicate.notice)throw Error(duplicate.notice);
+    const byId=new Map(items.map(x=>[x.row['Entry ID'],x]));
+    const touched=new Set(), refs=new Map(), date=today();
+    let lastId=null, trackerIndex=sl, assignmentIndex=al||1;
+    const plans=edits.map((edit,i)=>{
+      try{
+        if(!edit||!['edit','add'].includes(edit.mode))throw Error('Invalid save mode.');
+        if(edit.log_only||str(edit.note).trim()||str(edit.hours).trim())throw Error('Use the daily work log for notes or effort.');
+        const found=edit.mode==='edit'?byId.get(edit.entry_id):null;
+        if(edit.mode==='edit'&&!found)throw Error('Entry not found. Refresh and reload.');
+        if(!found)lastId=nextEntryId(lastId?[lastId]:[...items,...reserved,...records.keys()]);
+        const id=found?edit.entry_id:lastId;
+        if(touched.has(id))throw Error('Entry appears more than once.');
+        touched.add(id);
+        const record=records.get(id), previous=found?withAssignments(found.row,record?.raw):null;
+        if(previous&&previous.revision!==edit.revision)throw Error('Entry changed in Excel. Refresh and reload.');
+        if(previous&&previous.assignment_revision!==(edit.assignment_revision||''))throw Error('Assignments changed in Excel. Refresh and reload.');
+        const pairs='assignments' in edit?cleanPairs(edit.assignments,{strict:true}):null;
+        if(pairs&&JSON.stringify(pairs).length>32000)throw Error('Assignment details exceed the Excel cell limit.');
+        if(!pairs&&['Assigned To','Module'].some(k=>k in edit&&str(edit[k])!==str(previous?.[k])))
+          throw Error('Use module / consultant pairs to change assignments.');
+        const d=updated({...edit,actor,activity_date:date},previous,true);
+        d['Entry ID']=id;
+        const assignment=pairs&&(pairs.length||record)?[id,safe(pairText(pairs)),JSON.stringify(pairs),new Date().toISOString()]:null;
+        const ai=record?.idx??(assignment?assignmentIndex++:null);
+        return {id,d,previous,record,assignment,ai,idx:found?found.idx:trackerIndex++};
+      }catch(e){throw Error('Fast Entry row '+(i+1)+(edit?.entry_id?' ('+edit.entry_id+')':'')+': '+e.message)}
+    });
+    if(Math.max(trackerIndex,assignmentIndex)>25000)throw Error('Batch exceeds the 25,000-row safety limit.');
+    // Check the proposed final set, so two existing references may be swapped.
+    for(const [id,item] of byId)if(!touched.has(id))refs.set(ticketKey(item.row['Ticket Number']),id);
+    for(const {id,d} of plans){
+      const key=ticketKey(d['Ticket Number']);
+      if(!key)continue;
+      if(refs.has(key))throw Error(id+': Ticket number already exists on '+refs.get(key)+'.');
+      refs.set(key,id);
+    }
+    return plans;
+  }
+
+  function checkAssignments(plans){
+    for(const p of plans)if(p.side){
+      const raw=p.side.values[0];
+      if(p.record?JSON.stringify(raw)!==JSON.stringify(p.record.raw):!emptyRow(raw))
+        throw Error(p.id+': Assignment details changed. Refresh and reload.');
+    }
+  }
+  function queueTrackerChanges(s,plans,sl){
+    // Write existing rows sparsely, leaving unrelated cells and formulas untouched.
+    for(const {previous,idx,d,cell} of plans){
+      if(!previous)continue;
+      const workflowChanged=['Status','Created Date','Resolved Date','Pending With Business Date','Deferred Date'].some(k=>previous[k]!==d[k]);
+      HEADERS.forEach((k,i)=>{
+        if(str(d[k])===previous[k])return;
+        if(!EDIT.includes(k)&&(!workflowChanged||str(cell.formulas[0][i]).startsWith('=')))return;
+        const target=s.getCell(idx,i);
+        if(k==='Ticket Number')target.numberFormat=[['@']];
+        target.values=[[excelValue(k,d[k])]];
+      });
+    }
+    const added=plans.filter(p=>!p.previous);
+    if(!added.length)return;
+    const block=s.getRangeByIndexes(sl,0,added.length,HEADERS.length);
+    if(sl>1)block.copyFrom(s.getRangeByIndexes(sl-1,0,1,HEADERS.length),'Formats');
+    const column=i=>s.getRangeByIndexes(sl,i,added.length,1);
+    column(5).numberFormat=added.map(()=>['@']);
+    block.values=added.map(({d})=>HEADERS.map(k=>excelValue(k,d[k])));
+    for(const k of DATES)column(HEADERS.indexOf(k)).numberFormat=added.map(()=>['dd-mmm-yyyy']);
+    const formulas=added.map(p=>newRowFormulas(p.idx+1));
+    for(const i of Object.keys(formulas[0]))column(Number(i)).formulas=formulas.map(f=>[f[i]]);
+  }
+  async function saveBatch({actor,edits}={}){
+    if(busy)throw Error('Wait for the current save to finish.');
+    if(!Array.isArray(edits)||!edits.length||edits.length>BATCH_LIMIT)throw Error('Save 1 to '+BATCH_LIMIT+' Fast Entry rows at a time.');
+    if(JSON.stringify(edits).length>1000000)throw Error('Batch is too large. Save fewer rows at a time.');
+    busy=true;
+    let writing=false;
+    try{return await Excel.run(async ctx=>{
+      const snapshot=await snapshots(ctx,{write:true,allocate:edits.some(e=>e?.mode==='add')});
+      const plans=planBatch({actor,edits},snapshot);
+      let {s,a,sl,al}=snapshot;
+      const trackerUsed=usedInfo(s),sideUsed=usedInfo(a);
+      const checkRefs=plans.some(p=>!p.previous||p.previous['Ticket Number']!==p.d['Ticket Number']);
+      const currentRefs=checkRefs?loadRange(s,0,5,sl,1):null;
+      for(const p of plans){
+        p.cell=loadRange(s,p.idx,0,1,HEADERS.length,'values,formulas');
+        if(a&&p.ai!==null)p.side=loadRange(a,p.ai,0,1,AH.length,'values,formulas');
+      }
+      await ctx.sync();
+      if(lengthOf(trackerUsed)!==sl||lengthOf(sideUsed)!==al)throw Error('Workbook rows changed. Refresh and reload.');
+      if(currentRefs&&currentRefs.values.some((r,i)=>r[0]!==snapshot.v[i][5]))
+        throw Error('Ticket numbers changed. Refresh and reload.');
+      for(const {cell,id,previous,side,record} of plans){
+        if(previous?JSON.stringify(cell.values[0])!==previous.revision:!emptyRow(cell.values[0])||!emptyRow(cell.formulas[0]))
+          throw Error(id+': Tracker row changed or occupied. Refresh and reload.');
+        if(side&&!record&&!emptyRow(side.formulas[0]))throw Error(id+': Assignment row occupied. Refresh and reload.');
+      }
+      checkAssignments(plans);
+      writing=true;
+      queueTrackerChanges(s,plans,sl);
+      const used=usedInfo(s);
+      await ctx.sync();
+      const size=lengthOf(used);
+      const ids=loadRange(s,0,0,size,1),numbers=loadRange(s,0,5,size,1);
+      for(const p of plans){
+        p.cell.load('values');
+        if(p.side)p.side.load('values');
+      }
+      await ctx.sync();
+      checkAssignments(plans);
+      const seenIds=new Set(),seenRefs=new Set();
+      for(let i=1;i<size;i++){
+        const id=str(ids.values[i][0]),key=ticketKey(numbers.values[i][0]);
+        if((id&&seenIds.has(id))||(key&&seenRefs.has(key)))throw Error('Duplicate ID or ticket number detected during save.');
+        seenIds.add(id);seenRefs.add(key);
+      }
+      for(const p of plans){
+        p.row=mapRow(p.cell.values[0]);
+        if(str(ids.values[p.idx]?.[0])!==p.id||str(numbers.values[p.idx]?.[0])!==p.d['Ticket Number']||
+           ['Entry ID',...EDIT].some(k=>p.row[k]!==p.d[k]))throw Error('Could not verify '+p.id+'.');
+      }
+      const assignments=plans.filter(p=>p.assignment);
+      if(assignments.length){
+        if(!a)a=createSheet(ctx,ASSIGN,AH);
+        for(const p of assignments){
+          p.side=p.side||a.getRangeByIndexes(p.ai,0,1,AH.length);
+          p.side.values=[p.assignment];
+          p.side.load('values');
+        }
+        await ctx.sync();
+        for(const p of assignments)if(str(p.side.values[0][0])!==p.id||p.side.values[0][2]!==p.assignment[2])
+          throw Error('Could not verify assignments for '+p.id+'.');
+      }
+      const rows=plans.map(p=>withAssignments(p.row,p.side?.values[0]));
+      return {ok:true,rows,events:[],warnings:[],warning:''};
+    })}catch(e){
+      if(!writing)throw e;
+      // Office.js batches aren't transactions. Never retry an uncertain commit.
+      const warning='Fast Entry may have saved some changes. Refresh and check Tracker and Ticket Assignments before retrying. '+e.message;
+      return {ok:false,rows:[],events:[],warnings:[warning],warning};
+    }finally{busy=false}
+  }
+  return {read,save,saveBatch,BATCH_LIMIT,ticketKey,DH,HEADERS,HH,updated,mapRow,entriesFrom,choices,mon,dateText,classify,pending,AH,assignmentRecords,cleanPairs,summaries,legacyPairs,withAssignments,assigned,modulesFor,pairText,nextEntryId,effortReport,validHours,mapEvent};
 })();
 if(typeof module!=='undefined')module.exports=TrackerStore;
