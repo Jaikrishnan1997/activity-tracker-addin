@@ -77,7 +77,7 @@ function context(book) {
 
 function install(book) {
   global.Excel = { run: fn => fn(context(book)) };
-  if (!global.crypto) global.crypto = require('crypto').webcrypto;
+  if (typeof global !== 'undefined' && !global.crypto) global.crypto = require('crypto').webcrypto;
 }
 
-module.exports = { makeBook, install, LIMIT };
+module.exports = { makeBook, install, LIMIT, __ctx: context };

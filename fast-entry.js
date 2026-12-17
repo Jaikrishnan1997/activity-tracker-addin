@@ -47,6 +47,7 @@ const FastEntry=(()=>{
       #fast .fe-person.me{background:#f3faf5;border-radius:5px;border-bottom:0;align-items:center;margin-top:3px;padding:4px 6px}
       #fast .fe-person b{white-space:nowrap}#fast .fe-person.me input{width:72px;min-height:28px;padding:3px 5px}
       #fast .fe-plus{color:#207347;font-weight:650}
+      #fast td button.fe-days{display:block;margin-top:6px;width:100%}
       #fast td button{padding:4px 7px;font-size:12px}
       #fast td button:is([data-act=undo],[data-act=manage],[data-act=existing]){margin-top:5px;display:block}
       #fast td button[hidden],#fast [hidden]{display:none}
@@ -55,7 +56,7 @@ const FastEntry=(()=>{
       @media(min-width:620px){#fast tr>:first-child{position:sticky;left:0;z-index:1;border-right:1px solid #cdd8e5}#fast th:first-child{z-index:3}}
     </style>
     <div class="panel"><fieldset id="fastControls">
-    <div class="heading"><div><h2>Fast Entry</h2><p class="muted">Edit ticket details and add your effort hours for many tickets at once. Hours are saved to Activity History under your name; totals update as you type. New rows need a number, description, created date and type.</p></div></div>
+    <div class="heading"><div><h2>Fast Entry</h2><p class="muted">Edit ticket details and add your effort hours for many tickets at once. Hours are saved to Activity History under your name; totals update as you type. Use “View / correct daily hours” to change hours already logged on earlier days. New rows need a number, description, created date and type.</p></div></div>
     <div class="filters" id="fastFilters">
     <div class="field"><label for="fastPerson">Consultant</label><select id="fastPerson"></select></div>
     <div class="field"><label for="fastFrom">Created from</label><input type="date" id="fastFrom"></div>
@@ -142,7 +143,7 @@ const FastEntry=(()=>{
     const mine=people.get(me)?.hours||0;
     const input=actor?`<div class="fe-person me"><span>${html(actor)} <span class="muted">(you)</span><br><b data-mine>${fmt(mine)}</b><span class="fe-plus" data-plus>${add?' + '+fmt(add):''}</span></span><input type="number" inputmode="decimal" min="0.25" max="24" step="0.25" data-field="hours" aria-label="${html(label)} effort hours to add" placeholder="+ hrs" value="${html(r.hours??'')}"></div>`
       :'<div class="fe-person me"><span class="muted">Enter your name at the top to add hours.</span></div>';
-    return `<div class="fe-effort" data-effort data-total-base="${total}" data-mine-base="${mine}"><div class="fe-total">Total <strong data-total>${fmt(total+add)}</strong><span class="fe-after" data-after>${add?'(+'+fmt(add)+')':''}</span></div>${rows||'<div class="muted" style="padding:2px 6px">No consultant assigned yet.</div>'}${input}<div class="fe-alert" data-hours-alert ${Number.isNaN(draft)?'':'hidden'}>Hours: above 0, up to 24, max 2 decimals.</div></div>`;
+    return `<div class="fe-effort" data-effort data-total-base="${total}" data-mine-base="${mine}"><div class="fe-total">Total <strong data-total>${fmt(total+add)}</strong><span class="fe-after" data-after>${add?'(+'+fmt(add)+')':''}</span></div>${rows||'<div class="muted" style="padding:2px 6px">No consultant assigned yet.</div>'}${input}${r['Entry ID']&&api.openEffort?'<button class="secondary fe-days" data-act="effort" type="button">✎ View / correct daily hours</button>':''}<div class="fe-alert" data-hours-alert ${Number.isNaN(draft)?'':'hidden'}>Hours: above 0, up to 24, max 2 decimals.</div></div>`;
   }
   function updateEffort(tr,value){
     const box=tr.querySelector('[data-effort]');if(!box)return;
@@ -208,6 +209,7 @@ const FastEntry=(()=>{
   function click(e){
     const btn=e.target.closest('button[data-act]');if(!btn||busy)return;
     const row=visible[btn.closest('tr').dataset.index];
+    if(btn.dataset.act==='effort'){api.openEffort(row.base?.['Entry ID']||row.label);return}
     if(btn.dataset.act==='manage'){api.openManage?.(row.label,row.changes['Ticket Number']||row.base?.['Ticket Number']||'',drafts.has(row.key));return}
     if(btn.dataset.act==='existing'){const match=duplicate(row,row.changes['Ticket Number']);if(match)api.openExisting?.(match['Entry ID']);return}
     if(btn.dataset.act==='undo'){drafts.delete(row.key);draw(page);return}

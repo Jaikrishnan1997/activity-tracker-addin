@@ -122,6 +122,73 @@ test('Manage entries: archive unused ticket still works', async () => {
   assert.strictEqual((await S.read()).rows.length, 3);
 });
 
+test('effort editor: correct own entry, add new entries, audit kept', async () => {
+  const book = workbook(3, 4); install(book);
+  const d = await S.read();
+  const mine = d.events.find(e => e.actor === 'Ravi' && e.entry_id === 'TRK-0001');
+  const yday = new Date(Date.now() - 86400000); const Y = [yday.getFullYear(), String(yday.getMonth() + 1).padStart(2, '0'), String(yday.getDate()).padStart(2, '0')].join('-');
+  const res = await S.saveEffort({ actor: 'Ravi', entry_id: 'TRK-0001', sheet_row: d.rows[0].sheet_row, updates: [{ log_id: mine.id, sheet_row: mine.sheet_row, hours: '0.5', old_hours: mine.hours, note: 'fixed', old_note: mine.note }], adds: [{ activity_date: Y, hours: '3', note: '' }, { activity_date: TODAY, hours: '1.25' }] });
+  assert.ok(res.ok, res.warning);
+  assert.strictEqual(res.events.length, 3);
+  const row = book.sheets.get('Activity History').cells[mine.sheet_row];
+  assert.strictEqual(row[7], 0.5); assert.strictEqual(row[6], 'fixed');
+  assert.ok(JSON.parse(row[11])['Effort Hours'][0] === '1.5');
+  const again = await S.read();
+  const got = S.effortReport(again.events).tickets.get('TRK-0001').hours;
+  assert.strictEqual(got, 0.5 + 1.5 + 3 + 1.25);
+});
+
+test('effort editor: cannot change another person\'s entry or a changed entry', async () => {
+  const book = workbook(3, 4); install(book);
+  const d = await S.read();
+  const other = d.events.find(e => e.actor === 'Anu' && e.entry_id === 'TRK-0001'), mine = d.events.find(e => e.actor === 'Ravi' && e.entry_id === 'TRK-0001');
+  await assert.rejects(S.saveEffort({ actor: 'Ravi', entry_id: 'TRK-0001', updates: [{ log_id: other.id, sheet_row: other.sheet_row, hours: '1', old_hours: other.hours }] }), /own/);
+  book.sheets.get('Activity History').set(mine.sheet_row, 7, 9);
+  await assert.rejects(S.saveEffort({ actor: 'Ravi', entry_id: 'TRK-0001', updates: [{ log_id: mine.id, sheet_row: mine.sheet_row, hours: '1', old_hours: mine.hours }] }), /changed by someone/);
+  const elsewhere = d.events.find(e => e.actor === 'Ravi' && e.entry_id !== 'TRK-0001');
+  await assert.rejects(S.saveEffort({ actor: 'Ravi', entry_id: 'TRK-0001', updates: [{ log_id: elsewhere.id, sheet_row: elsewhere.sheet_row, hours: '1', old_hours: elsewhere.hours }] }), /another ticket/);
+  await assert.rejects(S.saveEffort({ actor: 'Ravi', entry_id: 'TRK-0001', adds: [{ activity_date: '2999-01-01', hours: '1' }] }), /future/);
+  await assert.rejects(S.saveEffort({ actor: 'Ravi', entry_id: 'TRK-0001', adds: [{ activity_date: TODAY, hours: '25' }] }), /Hours/);
+});
+
+test('effort editor: stale row hints fall back to lookup', async () => {
+  const book = workbook(3, 4); install(book);
+  const d = await S.read();
+  const mine = d.events.find(e => e.actor === 'Ravi' && e.entry_id === 'TRK-0001');
+  const res = await S.saveEffort({ actor: 'Ravi', entry_id: 'TRK-0001', sheet_row: 3, updates: [{ log_id: mine.id, sheet_row: 1, hours: '2', old_hours: mine.hours }] });
+  assert.ok(res.ok, res.warning);
+  assert.strictEqual(book.sheets.get('Activity History').cells[mine.sheet_row][7], 2);
+});
+
+test('quick daily log uses row hint (few syncs) and falls back when stale', async () => {
+  const book = workbook(2000, 10); install(book);
+  const d = await S.read(); const r = d.rows[1500];
+  book.syncs = 0;
+  const res = await S.save({ mode: 'edit', 'Entry ID': r['Entry ID'], revision: r.revision, assignment_revision: '', sheet_row: r.sheet_row, assignment_row: null, actor: 'Anu', activity_date: TODAY, note: 'n', hours: '1', log_only: true });
+  assert.ok(res.ok && !res.warning, res.warning);
+  assert.ok(book.syncs <= 4, 'syncs ' + book.syncs);
+  assert.strictEqual(res.event.sheet_row, 11);
+  const res2 = await S.save({ mode: 'edit', 'Entry ID': r['Entry ID'], revision: r.revision, assignment_revision: '', sheet_row: 5, actor: 'Anu', activity_date: TODAY, note: 'n', hours: '1', log_only: true });
+  assert.ok(res2.ok && !res2.warning, res2.warning);
+  assert.strictEqual(book.sheets.get('Activity History').usedRows(), 13);
+});
+
+test('edit ticket with assignments on keys-only read', async () => {
+  const book = workbook(5); install(book);
+  let d = await S.read(); let r = d.rows[2];
+  let res = await S.save({ mode: 'edit', 'Entry ID': r['Entry ID'], revision: r.revision, assignment_revision: r.assignment_revision, actor: 'Anu', activity_date: TODAY, note: '', hours: '', Status: 'Open', assignments: [{ module: 'MM', person: 'Anu' }, { module: 'SD', person: 'Ravi' }] });
+  assert.ok(res.ok && !res.warning, res.warning);
+  d = await S.read(); r = d.rows[2];
+  assert.strictEqual(r.assignments.length, 2);
+  res = await S.save({ mode: 'edit', 'Entry ID': r['Entry ID'], revision: r.revision, assignment_revision: r.assignment_revision, actor: 'Anu', activity_date: TODAY, note: '', hours: '', 'Requested by': 'Store user 2', assignments: [{ module: 'MM', person: 'Anu' }] });
+  assert.ok(res.ok && !res.warning, res.warning);
+  d = await S.read();
+  assert.strictEqual(d.rows[2].assignments.length, 1);
+  assert.strictEqual(d.rows[2]['Requested by'], 'Store user 2');
+  const stale = await S.save({ mode: 'edit', 'Entry ID': r['Entry ID'], revision: r.revision, assignment_revision: r.assignment_revision, actor: 'Anu', activity_date: TODAY, note: '', hours: '', 'Requested by': 'X' }).catch(e => e);
+  assert.ok(/changed/i.test(stale.message), 'stale edit must be rejected');
+});
+
 test('large workbook: 30k tickets + 60k history read under 5 MB per sync', async () => {
   const book = workbook(30000, 60000); install(book);
   const t = Date.now();

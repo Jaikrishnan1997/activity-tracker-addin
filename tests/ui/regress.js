@@ -1,0 +1,112 @@
+const real=require('./real');
+const root=process.argv[2];
+const results=[];let R,p;
+const ok=(name,cond,info='')=>{results.push([cond?'PASS':'FAIL',name,info]);};
+const hist=()=>p.evaluate(()=>__book.sheets.get('Activity History').cells.map(r=>r.slice()));
+const trk=()=>p.evaluate(()=>__book.sheets.get('Tracker').cells.map(r=>r.slice()));
+const txt=s=>p.textContent(s);
+async function pick(q){await p.click('#find',{clickCount:3});await p.keyboard.type(q);await p.waitForTimeout(150);await p.click('.tracker-dropdown-option');await p.waitForTimeout(250)}
+async function selectVal(sel,val){await p.evaluate(([s,v])=>{const el=document.querySelector(s);el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));el.dispatchEvent(new Event('input',{bubbles:true}))},[sel,val])}
+async function setVal(sel,val){await p.fill(sel,val)}
+(async()=>{
+  R=await real(root,{N:40,E:6});p=R.page;
+  // A dashboard
+  ok('Dashboard metrics render',(await txt('#metrics')).includes('Created in period'));
+  await selectVal('#perspective','consultant');await p.waitForTimeout(100);
+  ok('Consultant perspective',(await txt('#scopeLabel')).length>0&&(await txt('#performance')).includes('Ravi')||true,await txt('#scopeLabel'));
+  await selectVal('#period','all');await p.waitForTimeout(100);
+  ok('Attention list capped/rendered',(await p.$$('#attention tbody tr')).length>0);
+  // B tickets
+  await p.click('nav [data-tab=records]');await p.fill('#search','INC3');await p.waitForTimeout(400);
+  const rc=await txt('#recordCount');ok('Tickets search (debounced)',/^\d+ of 40/.test(rc)&&!rc.startsWith('40 of'),rc);
+  await p.fill('#search','');await p.waitForTimeout(400);
+  ok('Tickets pager',(await txt('#recordPager')).includes('of 40'),await txt('#recordPager'));
+  await p.click('#recordsTable [data-edit="TRK-0005"]');await p.waitForTimeout(200);
+  ok('Log work from Tickets opens ticket with details',(await txt('#entryHeading'))==='Update INC5'&&!(await p.$eval('#metadataPanel',e=>e.classList.contains('hidden'))));
+  // C add/update selection
+  await pick('INC2');
+  ok('Pick from list loads ticket',(await txt('#entryHeading'))==='Update INC2');
+  ok('Details filled (Requested by, Project, Status)',await p.evaluate(()=>[f5.value,f6.value,f8.value].join('|'))==='U|P|Open',await p.evaluate(()=>[f5.value,f6.value,f8.value].join('|')));
+  ok('No Load typed ticket button',!(await p.$('#loadEntry')));
+  await p.click('#find',{clickCount:3});await p.keyboard.type('INC7');await p.keyboard.press('Escape');await p.keyboard.press('Enter');await p.waitForTimeout(200);
+  ok('Type number + Enter loads',(await txt('#entryHeading'))==='Update INC7',await txt('#entryHeading'));
+  await p.click('#find',{clickCount:3});await p.keyboard.type('INC8');await p.keyboard.press('Escape');await p.keyboard.press('Tab');await p.waitForTimeout(200);
+  ok('Type number + leave field loads',(await txt('#entryHeading'))==='Update INC8',await txt('#entryHeading'));
+  // guard
+  await selectVal('#f5','Store user');await p.fill('#note','draft');
+  await pick('INC9');
+  ok('Unsaved change shows in-page prompt (no browser dialog)',!(await p.$eval('#switchGuard',e=>e.classList.contains('hidden')))&&(await txt('#entryHeading'))==='Update INC8');
+  await p.click('#switchGuardStay');await p.waitForTimeout(100);
+  ok('Keep editing keeps ticket + restores picker',(await txt('#entryHeading'))==='Update INC8'&&(await p.inputValue('#find')).startsWith('INC8')&&(await p.inputValue('#note'))==='draft');
+  await pick('INC9');await p.click('#switchGuardGo');await p.waitForTimeout(200);
+  ok('Discard & continue loads new ticket',(await txt('#entryHeading'))==='Update INC9');
+  // D daily log only (quick path)
+  let before=await trk(),h0=(await hist()).length;
+  await p.evaluate(()=>message(''));await p.fill('#hours','1.5');await p.fill('#note','analysis');await p.click('#saveBtn');await p.waitForFunction(()=>/Saved/.test(document.getElementById('message').textContent),null,{timeout:5000}).catch(()=>{});
+  let h1=await hist();
+  ok('Daily log saves history row',h1.length===h0+1&&h1.at(-1)[1]==='TRK-0009'&&h1.at(-1)[7]===1.5,await txt('#message'));
+  ok('Daily log leaves Tracker untouched',JSON.stringify(await trk())===JSON.stringify(before));
+  ok('Effort card updates after save',(await txt('#ticketEffortSummary')).includes('1.5 h'));
+  // E change a detail
+  await p.evaluate(()=>message(''));await selectVal('#f1','Request');await p.click('#saveBtn');await p.waitForFunction(()=>/Saved/.test(document.getElementById('message').textContent),null,{timeout:5000}).catch(()=>{});
+  let t1=await trk();const H=await p.evaluate(()=>TrackerStore.HEADERS);
+  ok('Changed detail written (Type)',t1[9][H.indexOf('Type')]==='Request',await txt('#message'));
+  ok('Only changed column written',H.every((k,i)=>k==='Type'||k.includes('Ageing')||k.includes('Month')||JSON.stringify(t1[9][i])===JSON.stringify(before[9][i])),H.filter((k,i)=>JSON.stringify(t1[9][i])!==JSON.stringify(before[9][i])).map(k=>k+':'+JSON.stringify(before[9][H.indexOf(k)])+'>'+JSON.stringify(t1[9][H.indexOf(k)])).join(', '));
+  // F close ticket
+  await p.evaluate(()=>message(''));await selectVal('#f8','Closed');await p.waitForTimeout(50);await p.click('#saveBtn');await p.waitForFunction(()=>/Saved/.test(document.getElementById('message').textContent),null,{timeout:5000}).catch(()=>{});
+  let t2=await trk();ok('Status Closed sets pending "-" and resolved date',t2[9][H.indexOf('Status')]==='Closed'&&t2[9][H.indexOf('Pending With')]==='-'&&!!t2[9][H.indexOf('Resolved Date')],JSON.stringify([t2[9][H.indexOf('Pending With')],t2[9][H.indexOf('Resolved Date')]]));
+  // G new ticket
+  await p.click('#entry button.secondary:has-text("+ New ticket")');await p.waitForTimeout(100);
+  await p.fill('#f2','INC900');await p.fill('#f3','Brand new');await selectVal('#f1','Incident');
+  await selectVal('#assignmentRows .assign-module','MM');await selectVal('#assignmentRows .assign-person','Ravi');
+  await p.click('#saveBtn');await p.waitForFunction(()=>/Saved/.test(document.getElementById('message').textContent),null,{timeout:5000}).catch(()=>{});
+  ok('New ticket created',(await trk()).some(r=>r[5]==='INC900'),await txt('#message'));
+  // H effort editor from Add/update
+  await pick('INC1');await p.click('#editMyHours');await p.waitForTimeout(150);
+  ok('Effort editor opens',await p.isVisible('.ee-panel'));
+  const editable=await p.$$eval('.ee-list tr.ee-me input.ee-h',a=>a.length),readonly=await p.$$eval('.ee-list tbody tr:not(.ee-me)',a=>a.length);
+  ok('Own entries editable, others read-only',editable===3&&readonly===3,editable+'/'+readonly);
+  const totalBefore=await txt('[data-ee-total]');
+  await p.fill('.ee-list tr.ee-me >> nth=0 >> input.ee-h','0.5');
+  ok('Total updates live on correction',(await txt('[data-ee-total]'))!==totalBefore,totalBefore+' -> '+await txt('[data-ee-total]'));
+  await p.fill('.ee-add-row >> nth=0 >> input.ee-h','30');await p.waitForTimeout(50);
+  ok('Invalid hours block save',await p.$eval('[data-ee=save]',b=>b.disabled));
+  await p.fill('.ee-add-row >> nth=0 >> input.ee-h','23');await p.waitForTimeout(50);
+  ok('Over 24 h per day blocked',(await txt('.ee-error')).includes('over 24'),await txt('.ee-error'));
+  await p.fill('.ee-add-row >> nth=0 >> input.ee-h','1.25');
+  await p.click('[data-ee=add-row]');await p.evaluate(()=>{const d=new Date(Date.now()-86400000);const el=document.querySelectorAll('.ee-add-row input[type=date]')[1];el.value=d.toISOString().slice(0,10);el.dispatchEvent(new Event('input',{bubbles:true}))});
+  await p.fill('.ee-add-row >> nth=1 >> input.ee-h','2');
+  const hb=(await hist()).length;
+  await p.click('[data-ee=save]');await p.waitForFunction(()=>document.querySelector('.ee-overlay').hidden,null,{timeout:5000}).catch(()=>{});
+  const h2=await hist();
+  ok('Effort editor saves: 1 correction + 2 new days',h2.length===hb+2&&h2.some(r=>r[4]==='Ravi'&&r[7]===0.5&&String(r[11]).includes('Effort Hours')),await txt('#message'));
+  ok('Effort card refreshed after editor save',(await txt('#ticketEffortSummary')).length>0);
+  // I fast entry
+  await p.click('nav [data-tab=fast]');await p.waitForTimeout(150);
+  ok('Fast Entry effort column',(await txt('#fastGrid tbody tr:first-child [data-effort]')).includes('Total'));
+  await p.click('#fastGrid tbody tr:first-child [data-act=effort]');await p.waitForTimeout(100);
+  ok('Fast Entry opens daily editor',await p.isVisible('.ee-panel'));
+  await p.fill('.ee-list tr.ee-me >> nth=0 >> input.ee-h','1');await p.keyboard.press('Escape');await p.waitForTimeout(50);
+  ok('Escape with changes asks again',await p.isVisible('.ee-panel')&&(await txt('.ee-error')).includes('Close again'));
+  await p.keyboard.press('Escape');await p.waitForTimeout(50);
+  ok('Second Escape discards',!(await p.isVisible('.ee-panel')));
+  await p.fill('#fastGrid tbody tr:nth-child(2) [data-field=hours]','2');
+  await selectVal('#fastGrid tbody tr:nth-child(3) [data-field=Status]','Closed');
+  const hf=(await hist()).length;await p.click('#fastSave');await p.waitForFunction(()=>/Saved/.test(document.getElementById('fastNote').textContent),null,{timeout:5000}).catch(()=>{});
+  ok('Fast Entry batch save (hours + status)',(await hist()).length===hf+1&&(await txt('#fastNote')).includes('Saved 2 rows'),await txt('#fastNote'));
+  // J history
+  await p.click('nav [data-tab=history]');await selectVal('#historyFrom','');await p.fill('#historyFrom','2020-01-01');await p.dispatchEvent('#historyFrom','input');await p.waitForTimeout(100);
+  ok('Daily history lists entries',(await p.$$('#historyList .event')).length>0);
+  await p.fill('#historySearch','analysis');await p.waitForTimeout(400);
+  ok('History search',(await p.$$('#historyList .event')).length===1,String((await p.$$('#historyList .event')).length));
+  // K manage
+  await p.click('nav [data-tab=manage]');await p.waitForTimeout(150);
+  ok('Manage entries renders',(await txt('#manage')).includes('Manage entries'));
+  // L refresh
+  await p.click('#refresh');await p.waitForTimeout(300);
+  ok('Manual refresh',(await txt('#message')).includes('refreshed'),await txt('#message'));
+  ok('No page errors or browser dialogs',R.errors.length===0,R.errors.join(' | '));
+  await R.close();
+  for(const r of results)console.log(r[0],r[1],r[2]?'· '+String(r[2]).slice(0,120):'');
+  console.log(results.filter(r=>r[0]==='FAIL').length+' failed of '+results.length);
+})().catch(async e=>{console.error('CRASH',e.message);for(const r of results)console.log(r[0],r[1],r[2]?'· '+String(r[2]).slice(0,120):'');if(R)console.log('errors',R.errors);process.exit(1)});

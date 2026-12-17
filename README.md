@@ -1,6 +1,13 @@
-# Support Activity Tracker — Excel Online add-in (V7.4)
+# Support Activity Tracker — Excel Online add-in (V7.5)
 
-## What's new in V7.4
+## What's new in V7.5
+- **Correct earlier hours.** Use "✎ View / correct daily hours" in Fast Entry or in Add / update. It lists every daily entry on the ticket by date. Your own entries can be raised or lowered, notes can be edited, and new entries can be added for any past day. Ticket and personal totals update as you type. Changes are written to the same Activity History rows; the row's Changed Fields records the previous hours. You can change only your own entries. A change that pushes your total for a day above 24 h is blocked.
+- **Add / update ticket picker.** Picking a ticket (or typing its number and pressing Enter or leaving the field) loads it straight away with all details visible and filled. The "Load typed ticket" button is gone. Only fields you change are written.
+- **No blocked browser dialogs.** Office on the web silently blocks `confirm()`, which made ticket switching fail when the form had unsaved input. An in-page prompt replaces it.
+- **Faster saves.** A daily log takes 4 Excel round trips using the row position from the last refresh, which is verified before writing. Effort corrections also take 4. Ticket edits read only the key columns of Tracker and Ticket Assignments, plus the changed rows.
+- **Tests:** `node tests/tracker.test.js` (backend, mock Excel with the 5 MB limit). `node tests/ui/regress.js v7` runs a 38-step end-to-end regression in Chrome (needs `npm i playwright`).
+
+## V7.4
 - **Fast Entry effort hours.** Each ticket row shows every assigned consultant with their logged hours and the ticket's total. Type your hours in the "(you)" box and the total updates as you type. Saving writes one Activity History row per ticket (same 12 columns) under your name and the chosen work date. Tracker and Ticket Assignments columns are unchanged.
 - **Hours-only Fast Entry rows** don't conflict with other people's ticket edits. Hours must be above 0 and up to 24 (max 2 decimals).
 - **Large workbooks.** Reads are split into chunks under Excel on the web's 5 MB request limit. The row limit is now 3,00,000 per sheet (was 25,000). Saves read only Entry ID and Ticket Number plus the rows being changed, not the full Tracker.
