@@ -15,7 +15,7 @@ const ExpandedTracker = (() => {
   const bounded=(s,max)=>typeof s==='string'?s.slice(0,max):'';
   const prefs=p=>({actor:bounded(p?.actor,100),aliases:bounded(p?.aliases,2000)});
   function createHost({office,location,backend,getPreferences,applyPreferences,onClose,onError,onOpen,uuid=()=>crypto.randomUUID()}){
-    let session=null,opening=false,writeInFlight=false;
+    let session=null,opening=false,writeInFlight=false,openingAttempt=0,openingTimer=null;
     function active(){return !!session||opening||writeInFlight}
     function report(error){onError?.(errorMessage(error))}
     function close(s,fromButton=false){
@@ -33,10 +33,12 @@ const ExpandedTracker = (() => {
       const token=uuid();
       if(!TOKEN.test(token)){report('Could not create an expanded-view session.');return}
       const url=new URL(location.href);url.search='';url.hash=HASH+token;
-      opening=true;
+      opening=true;const attempt=++openingAttempt;
+      openingTimer=setTimeout(()=>{if(opening&&attempt===openingAttempt){opening=false;report('Excel did not open the expanded window. Try Expand view again or use the side pane.')}},15000);
       try{
         ui.displayDialogAsync(url.href,{height:95,width:95,displayInIframe:true},result=>{
-          opening=false;
+          if(!opening||attempt!==openingAttempt){if(succeeded(office,result))try{result.value.close()}catch{}return}
+          clearTimeout(openingTimer);openingTimer=null;opening=false;
           if(!succeeded(office,result)){report(result.error||'Excel could not open the expanded view.');return}
           const s={dialog:result.value,token,queue:Promise.resolve(),handled:new Set()};
           session=s;
@@ -81,17 +83,19 @@ const ExpandedTracker = (() => {
           });
           onOpen?.();
         });
-      }catch(e){opening=false;report(e)}
+      }catch(e){clearTimeout(openingTimer);openingTimer=null;opening=false;report(e)}
     }
     return {open,active};
   }
   function createClient({office,location,token,getPreferences,uuid=()=>crypto.randomUUID(),timeout=45000}){
     const pending=new Map();
     const ui=office.context?.ui;
-    let registered=false;
+    let registered=false,registration=null;
     function register(){
+      if(registered)return Promise.resolve();
+      if(registration)return registration;
       if(!ui?.addHandlerAsync||!ui?.messageParent)return Promise.reject(Error('Open Expanded view from inside the Activity Tracker Excel add-in.'));
-      return new Promise((resolve,reject)=>{
+      registration=new Promise((resolve,reject)=>{
         ui.addHandlerAsync(office.EventType.DialogParentMessageReceived,arg=>{
           const msg=parse(arg.message);
           if(!isExpected(msg,token,'response',arg.origin,location.origin))return;
@@ -100,6 +104,7 @@ const ExpandedTracker = (() => {
           if(msg.ok===true)p.resolve(msg.data);else p.reject(Error(msg.error||'Workbook operation failed.'));
         },result=>{if(succeeded(office,result)){registered=true;resolve()}else reject(Error(errorMessage(result.error||'Connection could not be initialized.')))}); 
       });
+      registration.catch(()=>{registration=null});return registration;
     }
     function call(op,payload){
       if(!registered)return Promise.reject(Error('Connect to the open Excel workbook first.'));

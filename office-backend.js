@@ -82,11 +82,10 @@ const TrackerStore = (() => {
   function mapEvent(v){let changes={};try{changes=JSON.parse(v[11]||'{}')}catch{}return {id:str(v[0]),entry_id:str(v[1]),activity_date:dateText(v[2]),saved_at:str(v[3]),actor:str(v[4]),action:str(v[5]),note:str(v[6]),hours:v[7]===''||v[7]==null||!Number.isFinite(Number(v[7]))||Number(v[7])<0||Number(v[7])>24?null:Number(v[7]),assigned_to:str(v[8]),status:str(v[9]),pending:str(v[10]),changes}}
   function validateHeader(values,expected,name){if(!values.length||!expected.every((h,i)=>str(values[0][i]).trim()===h))throw Error(`Unexpected ${name} headers. Open the correct Activity Tracker workbook. Restore Entry ID in A1 if changed by the Hello World test.`)}
   function entriesFrom(v){validateHeader(v,HEADERS,'Tracker');let seen=new Set();return v.slice(1).map((r,i)=>({raw:r,idx:i+1,row:mapRow(r)})).filter(x=>x.raw.some(c=>c!==''&&c!==null)).map(x=>{if(!x.row['Entry ID'])throw Error(`Row ${x.idx+1} has no Entry ID. Assign a unique ID before using the add-in.`);if(seen.has(x.row['Entry ID']))throw Error(`Duplicate Entry ID ${x.row['Entry ID']}; correct it in Excel.`);seen.add(x.row['Entry ID']);return x})}
-  function updated(obj,previous){let d=previous?Object.fromEntries(HEADERS.map(k=>[k,previous[k]])):Object.fromEntries(HEADERS.map(k=>[k,'']));if(!['add','edit'].includes(obj.mode))throw Error('Invalid save mode.');if(!str(obj.actor).trim())throw Error('Enter your name.');if(!str(obj.note).trim())throw Error('Enter a daily activity note.');if(str(obj.note).length>32000)throw Error('Daily note must be shorter than 32,000 characters.');if(str(obj.actor).length>100)throw Error('Enter a shorter name.');if(!iso(obj.activity_date)||obj.activity_date>today())throw Error('Select a valid activity date, not in the future.');if(obj.hours!==''&&obj.hours!=null&&(!Number.isFinite(Number(obj.hours))||Number(obj.hours)<0||Number(obj.hours)>24))throw Error('Hours must be between 0 and 24.');
+  function updated(obj,previous){let d=previous?Object.fromEntries(HEADERS.map(k=>[k,previous[k]])):Object.fromEntries(HEADERS.map(k=>[k,'']));if(!['add','edit'].includes(obj.mode))throw Error('Invalid save mode.');if(!str(obj.actor).trim())throw Error('Enter your name.');if(str(obj.note).length>32000)throw Error('Daily note must be shorter than 32,000 characters.');if(str(obj.actor).length>100)throw Error('Enter a shorter name.');if(!iso(obj.activity_date)||obj.activity_date>today())throw Error('Select a valid activity date, not in the future.');if(obj.hours!==''&&obj.hours!=null&&(!Number.isFinite(Number(obj.hours))||Number(obj.hours)<0||Number(obj.hours)>24))throw Error('Hours must be between 0 and 24.');
     for(let k of EDIT){if(!(k in obj))continue;if(previous&&str(obj[k])===previous[k])continue;let v=str(obj[k]).trim();if(previous&&DATES.has(k)&&!v&&previous[k]&&!iso(previous[k]))continue;if(DATES.has(k)&&v&&v!==previous?.[k]&&!iso(v))throw Error('Invalid date: '+k);if(v.length>32767)throw Error('Value exceeds Excel cell limit: '+k);d[k]=v}
     if('assignments' in obj){let pairs=cleanPairs(obj.assignments,{strict:true});Object.assign(d,summaries(pairs));}
     if(!d['Ticket - Description']&&!d['Brief Description'])throw Error('Enter a ticket reference or brief description.');if(!previous&&!d['Created Date'])throw Error('Created date is required.');
-    if(!d['Comments / Progress']||(previous&&norm(d['Comments / Progress'])===norm(previous['Comments / Progress'])))d['Comments / Progress']=str(obj.note).trim();
     if(!previous||d['Created Date']!==previous['Created Date'])d['Created Month']=mon(d['Created Date']);if(!previous||d['Resolved Date']!==previous['Resolved Date'])d['Resolved Month']=mon(d['Resolved Date']);
     if(classify(d.Status)==='Done'&&(!previous||classify(previous.Status)!=='Done')&&!d['Resolved Date']){d['Resolved Date']=obj.activity_date;d['Resolved Month']=mon(obj.activity_date)}if(previous&&classify(previous.Status)==='Done'&&classify(d.Status)!=='Done'){d['Resolved Date']='';d['Resolved Month']=''}
     if(d['Created Date']&&d['Resolved Date']&&iso(d['Created Date'])&&d['Resolved Date']<d['Created Date'])throw Error('Resolved date cannot precede created date.');
@@ -100,13 +99,33 @@ const TrackerStore = (() => {
     options.Module=uniqueNames([...['ABAP','MM','FI','CO','SD','PS','PM','PP','QM','HCM','Fiori','Basis','Security','MDG','BW','Integration'],...rows.flatMap(r=>splitList(r.Module))]).sort((a,b)=>a.localeCompare(b));
     return {rows,events:[...events].reverse(),people:[...people.values()].sort((a,b)=>a.localeCompare(b)),options,today:today()};
   }
-  async function matrix(ctx,s,width){let used=s.getUsedRangeOrNullObject(true);used.load('isNullObject,rowIndex,rowCount');await ctx.sync();let length=used.isNullObject?1:Math.max(1,used.rowIndex+used.rowCount);if(length>25000)throw Error('Workbook exceeds the 25,000-row safety limit for this add-in.');let range=s.getRangeByIndexes(0,0,length,width);range.load('values');await ctx.sync();return range.values}
-  async function tracker(ctx){let s=ctx.workbook.worksheets.getItemOrNullObject('Tracker');s.load('isNullObject');await ctx.sync();if(s.isNullObject)throw Error('No Tracker worksheet found. Open Activity_Tracker.xlsx.');return s}
-  async function history(ctx,create=false){let s=ctx.workbook.worksheets.getItemOrNullObject(HIST);s.load('isNullObject');await ctx.sync();if(s.isNullObject){if(!create)return null;s=ctx.workbook.worksheets.add(HIST);let h=s.getRangeByIndexes(0,0,1,HH.length);h.values=[HH];h.format.font.bold=true;h.format.fill.color='#17365D';h.format.font.color='#FFFFFF';await ctx.sync()}return s}
-  async function assignmentSheet(ctx,create=false){
-    let s=ctx.workbook.worksheets.getItemOrNullObject(ASSIGN);s.load('isNullObject');await ctx.sync();
-    if(s.isNullObject){if(!create)return null;s=ctx.workbook.worksheets.add(ASSIGN);let h=s.getRangeByIndexes(0,0,1,AH.length);h.values=[AH];h.format.font.bold=true;h.format.fill.color='#17365D';h.format.font.color='#FFFFFF';await ctx.sync()}
-    return s;
+  // Batch independent requests into the same Office.js sync. For ordinary saves
+  // history only needs its header, append position and empty destination cell.
+  async function openSheets(ctx,{write=false,assign=false}={}){
+    const ws=ctx.workbook.worksheets;
+    let s=ws.getItemOrNullObject('Tracker'),h=ws.getItemOrNullObject(HIST),a=ws.getItemOrNullObject(ASSIGN);
+    for(const x of [s,h,a])x.load('isNullObject');
+    await ctx.sync();
+    if(s.isNullObject)throw Error('No Tracker worksheet found. Open Activity_Tracker.xlsx.');
+    function create(name,headers){let x=ws.add(name),r=x.getRangeByIndexes(0,0,1,headers.length);r.values=[headers];r.format.font.bold=true;r.format.fill.color='#17365D';r.format.font.color='#FFFFFF';return x}
+    h=h.isNullObject?(write?create(HIST,HH):null):h;
+    a=a.isNullObject?(write&&assign?create(ASSIGN,AH):null):a;
+    return {s,h,a};
+  }
+  function usedInfo(s){if(!s)return null;let u=s.getUsedRangeOrNullObject(true);u.load('isNullObject,rowIndex,rowCount');return u}
+  function lengthOf(u){if(!u)return 0;let n=u.isNullObject?1:Math.max(1,u.rowIndex+u.rowCount);if(n>25000)throw Error('Workbook exceeds the 25,000-row safety limit for this add-in.');return n}
+  function loadRange(s,row,col,n,m,props='values'){let r=s.getRangeByIndexes(row,col,n,m);r.load(props);return r}
+  async function snapshots(ctx,{write=false,assign=false,fullHistory=false}={}){
+    let {s,h,a}=await openSheets(ctx,{write,assign});
+    const su=usedInfo(s),hu=usedInfo(h),au=usedInfo(a);
+    await ctx.sync();
+    const sl=lengthOf(su),hl=lengthOf(hu),al=lengthOf(au),
+      sr=loadRange(s,0,0,sl,HEADERS.length),
+      hr=h?loadRange(h,0,0,fullHistory?hl:1,HH.length):null,
+      ar=a?loadRange(a,0,0,al,AH.length):null;
+    await ctx.sync();
+    if(hr)validateHeader(hr.values,HH,HIST);
+    return {s,h,a,sl,hl,al,v:sr.values,hv:hr?.values||null,av:ar?.values||null};
   }
   function assignmentRecords(values){
     if(!values)return new Map();
@@ -114,63 +133,86 @@ const TrackerStore = (() => {
     values.slice(1).forEach((raw,i)=>{let id=str(raw[0]);if(!id)return;if(map.has(id))throw Error('Duplicate Entry ID in Ticket Assignments: '+id+'. Correct the duplicate before using the add-in.');map.set(id,{raw,idx:i+1})});return map;
   }
   async function read(){return Excel.run(async ctx=>{
-    let s=await tracker(ctx),v=await matrix(ctx,s,HEADERS.length),a=await assignmentSheet(ctx),am=assignmentRecords(a?await matrix(ctx,a,AH.length):null),
-    r=entriesFrom(v).map(x=>withAssignments(x.row,am.get(x.row['Entry ID'])?.raw)),h=await history(ctx),events=[];
-    if(h){let hv=await matrix(ctx,h,HH.length);validateHeader(hv,HH,HIST);events=hv.slice(1).filter(x=>x[0]).map(mapEvent)}
-    return choices(r,events);
+    const {v,av,hv}=await snapshots(ctx,{fullHistory:true}),am=assignmentRecords(av);
+    const rows=entriesFrom(v).map(x=>withAssignments(x.row,am.get(x.row['Entry ID'])?.raw)),events=hv?hv.slice(1).filter(x=>x[0]).map(mapEvent):[];
+    return choices(rows,events);
   })}
   let busy=false;
+  const emptyRow=r=>r.every(x=>x===''||x===null);
   async function save(obj){
-    if(busy)throw Error('Wait for the current save to finish.');busy=true;let savedId='',warnings=[];
+    if(busy)throw Error('Wait for the current save to finish.');
+    busy=true;let savedId='',warnings=[];
     try{return await Excel.run(async ctx=>{
-      let s=await tracker(ctx),v=await matrix(ctx,s,HEADERS.length),items=entriesFrom(v),
-      found=obj.mode==='edit'?items.find(x=>x.row['Entry ID']===obj['Entry ID']):null;
+      const hasPairs=Object.prototype.hasOwnProperty.call(obj,'assignments'),pairs=hasPairs?cleanPairs(obj.assignments,{strict:true}):null;
+      if(hasPairs&&JSON.stringify(pairs).length>32000)throw Error('Assignment details exceed the Excel cell limit.');
+      const {s,h,a,sl,hl,al,v,av}=await snapshots(ctx,{write:true,assign:hasPairs});
+      const items=entriesFrom(v),am=assignmentRecords(av),found=obj.mode==='edit'?items.find(x=>x.row['Entry ID']===obj['Entry ID']):null;
       if(obj.mode==='edit'&&!found)throw Error('Entry not found. Reload the tracker.');
       if(found&&found.row.revision!==obj.revision)throw Error('This entry changed in Excel. Refresh and reload before saving.');
-      let hasPairs=Object.prototype.hasOwnProperty.call(obj,'assignments'),pairs=hasPairs?cleanPairs(obj.assignments,{strict:true}):null;
-      let a=await assignmentSheet(ctx,hasPairs),av=a?await matrix(ctx,a,AH.length):null,am=assignmentRecords(av),
-      previous=found?withAssignments(found.row,am.get(found.row['Entry ID'])?.raw):null;
+      const id=found?found.row['Entry ID']:nextEntryId(items),record=am.get(id),previous=found?withAssignments(found.row,record?.raw):null;
       if(previous&&previous.assignment_revision!==(obj.assignment_revision||''))throw Error('Assignments changed in Excel. Refresh and reload before saving.');
-      let d=updated(obj,previous),h=await history(ctx,true),hv=await matrix(ctx,h,HH.length);validateHeader(hv,HH,HIST);
-      // Re-read after preparing sheets so intervening new rows affect the next number.
-      if(!found){v=await matrix(ctx,s,HEADERS.length);items=entriesFrom(v)}
-      let id=found?previous['Entry ID']:nextEntryId(items);d['Entry ID']=id;
-      if(hasPairs&&JSON.stringify(pairs).length>32000)throw Error('Assignment details exceed the Excel cell limit.');
-      let changes={};for(let k of HEADERS)if(str(d[k])!==str(previous?.[k]))changes[k]=[previous?.[k]??'',d[k]];
+      if(!found&&record)throw Error('A conflicting Ticket Assignments entry already exists. Refresh and review Entry IDs.');
+      const d=updated(obj,previous);d['Entry ID']=id;
+      const changes={};for(const k of HEADERS)if(str(d[k])!==str(previous?.[k]))changes[k]=[previous?.[k]??'',d[k]];
       if(hasPairs&&pairText(previous?.assignments||[])!==pairText(pairs))changes['Module / Consultant Assignments']=[pairText(previous?.assignments||[]),pairText(pairs)];
-      // Check the assignment row revision again before touching the main tracker.
-      if(hasPairs){av=await matrix(ctx,a,AH.length);am=assignmentRecords(av);let ar=am.get(id);
-        if((ar?JSON.stringify(ar.raw):'')!==(previous?.assignment_revision||''))throw Error('Assignment details changed. Reload the tracker before saving.');}
+      const idx=found?found.idx:sl,cell=loadRange(s,idx,0,1,HEADERS.length,found?'values,formulas':'values'),
+        next=loadRange(h,hl,0,1,HH.length),
+        assignmentCell=(hasPairs||record)?loadRange(a,record?record.idx:al,0,1,AH.length):null;
+      // Check target cells together immediately before writing.
+      await ctx.sync();
+      if(found?JSON.stringify(cell.values[0])!==obj.revision:!emptyRow(cell.values[0]))throw Error(found?'The row changed during editing. Reload it.':'Another user added a row. Refresh and retry.');
+      if(assignmentCell&&(record?JSON.stringify(assignmentCell.values[0])!==JSON.stringify(record.raw):!emptyRow(assignmentCell.values[0])))throw Error('Assignment details changed. Refresh and reload before saving.');
+      if(!emptyRow(next.values[0]))throw Error('Another user added an activity log. Refresh and retry.');
       if(found){
-        let cell=s.getRangeByIndexes(found.idx,0,1,HEADERS.length);cell.load('values,formulas');await ctx.sync();
-        if(JSON.stringify(cell.values[0])!==obj.revision)throw Error('The row changed during editing. Reload it.');
-        for(let k of HEADERS){if(!(k in changes))continue;let i=HEADERS.indexOf(k);if(!EDIT.includes(k)&&typeof cell.formulas[0][i]==='string'&&cell.formulas[0][i].startsWith('='))continue;s.getCell(found.idx,i).values=[[safe(d[k])]]}
+        for(const k of HEADERS){if(!(k in changes))continue;let i=HEADERS.indexOf(k);if(!EDIT.includes(k)&&typeof cell.formulas[0][i]==='string'&&cell.formulas[0][i].startsWith('='))continue;s.getCell(idx,i).values=[[safe(d[k])]]}
       }else{
-        let idx=v.length,cell=s.getRangeByIndexes(idx,0,1,HEADERS.length);cell.load('values');await ctx.sync();
-        if(cell.values[0].some(x=>x!==''&&x!==null))throw Error('Another user added a row. Refresh and retry.');
-        if(v.length>1)cell.copyFrom(s.getRangeByIndexes(v.length-1,0,1,HEADERS.length),'Formats');cell.values=[HEADERS.map(k=>safe(d[k]))];
+        if(sl>1)cell.copyFrom(s.getRangeByIndexes(sl-1,0,1,HEADERS.length),'Formats');
+        cell.values=[HEADERS.map(k=>safe(d[k]))];
       }
       await ctx.sync();savedId=id;
-      // Excel coauthoring is not transactional. Confirm the main ID before linking any side records.
-      if(!found){try{let latest=await matrix(ctx,s,HEADERS.length),matches=latest.slice(1).filter(r=>str(r[0])===id);if(matches.length!==1||str(matches[0][5])!==str(d['Ticket - Description'])||str(matches[0][6])!==str(d['Brief Description']))return {ok:true,id,warning:'The new entry could not be verified after saving. Check the workbook for a conflicting ID before logging effort or retrying.'}}catch{return {ok:true,id,warning:'The new entry could not be verified. Check the workbook before retrying; assignment and history writes were not attempted.'}}}
-      if(hasPairs){
-        try{
-          av=await matrix(ctx,a,AH.length);am=assignmentRecords(av);let ar=am.get(id);
-          if((ar?JSON.stringify(ar.raw):'')!==(previous?.assignment_revision||''))throw Error('Assignment row changed');
-          let idx=ar?ar.idx:av.length,cell=a.getRangeByIndexes(idx,0,1,AH.length);
-          cell.load('values');await ctx.sync();
-          if(ar?JSON.stringify(cell.values[0])!==JSON.stringify(ar.raw):cell.values[0].some(x=>x!==''&&x!==null))throw Error('Assignment row occupied');
-          cell.values=[[id,safe(pairText(pairs)),JSON.stringify(pairs),new Date().toISOString()]];await ctx.sync();
-        }catch(e){warnings.push('Tracker saved, but assignment details could not be saved. Review the module / consultant pairs in the workbook before repairing them.')}
+      // Verify the written row and recheck both side destinations in parallel.
+      const post=loadRange(s,idx,0,1,HEADERS.length),postHistory=loadRange(h,hl,0,1,HH.length),
+        postAssignment=assignmentCell?loadRange(a,record?record.idx:al,0,1,AH.length):null,
+        trackerUsed=found?null:usedInfo(s);
+      await ctx.sync();
+      if(str(post.values[0][0])!==id)return {ok:true,id,warning:'Tracker saved, but its row could not be verified. Check the workbook before retrying.'};
+      // For newly allocated numeric IDs ensure uniqueness before linking history.
+      if(!found){
+        const ids=loadRange(s,0,0,lengthOf(trackerUsed),1);await ctx.sync();
+        if(ids.values.filter(r=>str(r[0])===id).length!==1||str(post.values[0][5])!==str(d['Ticket - Description'])||str(post.values[0][6])!==str(d['Brief Description']))
+          return {ok:true,id,warning:'New entry could not be verified. Check for a conflicting ID before logging effort or retrying.'};
       }
-      try{
-        let latest=await matrix(ctx,h,HH.length);let next=h.getRangeByIndexes(latest.length,0,1,HH.length);next.load('values');await ctx.sync();
-        if(next.values[0].some(x=>x!==''&&x!==null))throw Error('History row occupied');
-        let changeJson=JSON.stringify(changes);if(changeJson.length>32000)changeJson=JSON.stringify({Notice:['','Change detail too long to store in one Excel cell. Current values preserved.']});
-        next.values=[[ident('LOG'),id,obj.activity_date,new Date().toISOString(),safe(str(obj.actor).trim()),obj.mode,safe(str(obj.note).trim()),obj.hours===''||obj.hours==null?'':Number(obj.hours),safe(d['Assigned To']),safe(d.Status),safe(d['Pending With']),changeJson]];await ctx.sync();
-      }catch(e){warnings.push('Tracker was updated, but the daily log could not be saved. Do not repeat the ticket update; record the missing history manually.')}
-      return {ok:true,id,warning:warnings.join(' ')};
-    })}catch(e){if(savedId)return {ok:true,id:savedId,warning:'Tracker update saved; a subsequent operation failed. Refresh and verify assignment details and history.'};throw e}finally{busy=false}
+      let savedAssignment=record?.raw,assignmentWrite=false,historyWrite=false,event=null;
+      if(hasPairs){
+        if(record?JSON.stringify(postAssignment.values[0])!==JSON.stringify(record.raw):!emptyRow(postAssignment.values[0])){
+          warnings.push('Tracker saved, but assignment details changed concurrently. Reload and review the assignments.');
+        }else{
+          postAssignment.values=[[id,safe(pairText(pairs)),JSON.stringify(pairs),new Date().toISOString()]];
+          postAssignment.load('values');assignmentWrite=true;
+        }
+      }else if(postAssignment){
+        savedAssignment=postAssignment.values[0];
+      }
+      if(!emptyRow(postHistory.values[0]))warnings.push('Tracker saved, but another user occupied the activity history row. Verify the history before retrying or manually recording effort.');
+      else{
+        let changeJson=JSON.stringify(changes);
+        if(changeJson.length>32000)changeJson=JSON.stringify({Notice:['','Change detail too long to store in one Excel cell. Current values preserved.']});
+        postHistory.values=[[ident('LOG'),id,obj.activity_date,new Date().toISOString(),safe(str(obj.actor).trim()),obj.mode,safe(str(obj.note).trim()),obj.hours===''||obj.hours==null?'':Number(obj.hours),safe(d['Assigned To']),safe(d.Status),safe(d['Pending With']),changeJson]];
+        postHistory.load('values');historyWrite=true;
+      }
+      if(assignmentWrite||historyWrite){
+        try{
+          // Separate from the Tracker commit: the workbook may have partial writes
+          // if Excel fails this batch, so never automatically retry a write.
+          await ctx.sync();
+          if(assignmentWrite)savedAssignment=postAssignment.values[0];
+          if(historyWrite)event=mapEvent(postHistory.values[0]);
+        }catch(e){return {ok:true,id,warning:'Tracker saved, but assignment or history save could not be confirmed. Refresh and inspect both worksheets before retrying.'}}
+      }
+      // Return confirmed values (including Excel's coercion/formulas) so the UI can
+      // update instantly after the write without a second full workbook read.
+      return {ok:true,id,warning:warnings.join(' '),row:withAssignments(mapRow(post.values[0]),savedAssignment),event};
+    })}catch(e){if(savedId)return {ok:true,id:savedId,warning:'Tracker update saved; a subsequent operation failed. Refresh and verify assignments and history.'};throw e}finally{busy=false}
   }
   return {read,save,HEADERS,HH,updated,mapRow,entriesFrom,choices,mon,dateText,classify,pending,AH,assignmentRecords,cleanPairs,summaries,legacyPairs,withAssignments,assigned,modulesFor,pairText,nextEntryId,effortReport,validHours,mapEvent};
 })();
