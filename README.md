@@ -1,6 +1,14 @@
-# Support Activity Tracker — Excel Online add-in (V7.7)
+# Support Activity Tracker — Excel Online add-in (V7.8)
 
-## What's new in V7.7
+## What's new in V7.8
+- **Frozen app header & navigation bar across all pages.** The header (*Support Activity Tracker* + *Your name*) and the tab bar (*Dashboard*, *Tickets & activities*, *Add / update*, *Fast Entry*, *Manage entries*, *Daily history*, *Reports & export*, *Refresh*, *Expand view* / *Return to Excel*) stay pinned at the top while scrolling any page, with a single-row scrollable tab strip on narrow Excel side panes and automatic scroll-to-top when switching tabs.
+- **Executive Project Manager Dashboard redesign:**
+  - **5 high-signal executive KPI cards** (replacing 9 fragmented boxes): *Created in period* (with Incident / Request / CR mix), *Resolved in period* (with % of inflow & net backlog delta), *Logged effort* (hours, worked tickets, updates & avg hours/ticket), *Current open backlog* (with live Consultant/Client split bar), and *Action vs client wait* (with oldest client-ageing alert). Click any KPI card to drill straight into those tickets.
+  - **Interactive Dynamic Analytics Graph** (replacing 6 static horizontal bar boxes): dynamically analyze *Consultants*, *Timeline Trend* (auto-grouped by day, week, or month), *SAP Modules*, *Projects*, or *Workflow Status* across *Effort hours*, *Created vs Resolved* (dual-series), *Open backlog* (split team vs client wait), or *Tickets worked*, rendered as *Ranked Bars*, *SVG Columns + Trend Line*, or *SVG Donut*, with 1-click drill-down filtering.
+  - **Queue Health & Top Effort Spotlight**, **Sortable Team & Consultant Scorecard** (with workload/effort micro-bars, 1-click consultant focus, and Team sum row), **1-click Quick Period presets** (*This month*, *Last month*, *Last 90 days*, *All time*), and a **Segmented Workbench** (*Ticket effort & assignments* | *Open items needing attention*) so both tables don't stack into a 3,000 px wall.
+- **Fluid UI & faster Dashboard at 1L/2.5L scale.** Single-pass ticket classification + binary-searched date index on `Activity History` in `index.html`, cached sub-view rendering (<2 ms chart/sort switches), tabular numbers, tactile press feedback, and `prefers-reduced-motion` / `prefers-reduced-transparency` support.
+
+## V7.7
 - **Reports & export split into Fixed reports and Dynamic report builder** (two separate workspaces, never mingled):
   - **Fixed reports** – ready-to-use layouts with a clear output description; pick one of 6 fixed reports (*Ticket effort summary*, *Timesheet · ticket by day*, *Daily entries*, *Team · hours by consultant*, *Team · effort by module*, *Team · tickets with hours per consultant*), select *Whose work* and *Period*, and download.
   - **Dynamic report builder** – choose any report structure, filter by module/project/status/ticket, and dynamically pick exact fields, multi-field grouping in any column order (14 group fields, no 3-field limit), totals/notes, and personal defaults. "Open in Dynamic report builder" copies any fixed report into the builder as a starting point.

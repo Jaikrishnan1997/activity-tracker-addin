@@ -10,8 +10,22 @@ async function selectVal(sel,val){await p.evaluate(([s,v])=>{const el=document.q
 async function setVal(sel,val){await p.fill(sel,val)}
 (async()=>{
   R=await real(root,{N:40,E:6});p=R.page;
-  // A dashboard
-  ok('Dashboard metrics render',(await txt('#metrics')).includes('Created in period'));
+  // A dashboard + frozen chrome + dynamic analytics
+  ok('Dashboard 5 executive KPI cards render',(await p.$$('#metrics .metric')).length===5&&(await txt('#metrics')).includes('Created in period')&&(await txt('#metrics')).includes('Logged effort'));
+  await p.evaluate(()=>window.scrollTo(0,650));await p.waitForTimeout(100);
+  const chromeTop=await p.$eval('#appChrome',el=>({top:Math.round(el.getBoundingClientRect().top),scrolled:el.classList.contains('is-scrolled'),pos:getComputedStyle(el).position}));
+  ok('Header + tab bar stays frozen at top on scroll',chromeTop.pos==='sticky'&&chromeTop.top===0&&chromeTop.scrolled,JSON.stringify(chromeTop));
+  await p.evaluate(()=>window.scrollTo(0,0));
+  await p.click('#dynDim [data-dim=trend]');await p.waitForTimeout(80);
+  ok('Dynamic graph: Trend switches to SVG columns',await p.$('#dynStage svg.svg-chart')!==null);
+  await p.click('#dynDim [data-dim=module]');await p.click('#dynViz [data-viz=donut]');await p.waitForTimeout(80);
+  ok('Dynamic graph: Modules renders SVG donut + legend',(await p.$$('#dynStage .donut-item')).length>0);
+  await p.click('#dynMetric [data-metric=flow]');await p.waitForTimeout(80);
+  ok('Dynamic graph: Created vs Resolved dual-series',(await txt('#dynSummary')).includes('Created')&&(await txt('#dynSummary')).includes('Resolved'));
+  await p.click('#dynDim [data-dim=consultant]');await p.click('#dynMetric [data-metric=hours]');await p.click('#dynViz [data-viz=bars]');await p.waitForTimeout(80);
+  await p.click('#wbSwitch [data-wb=attention]');await p.waitForTimeout(60);
+  ok('Workbench switches to Open items needing attention',!(await p.$eval('#attentionPane',e=>e.classList.contains('hidden')))&&(await p.$$('#attention tbody tr')).length>0);
+  await p.click('#wbSwitch [data-wb=effort]');await p.waitForTimeout(60);
   await selectVal('#perspective','consultant');await p.waitForTimeout(100);
   ok('Consultant perspective',(await txt('#scopeLabel')).length>0&&(await txt('#performance')).includes('Ravi')||true,await txt('#scopeLabel'));
   await selectVal('#period','all');await p.waitForTimeout(100);

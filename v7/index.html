@@ -1,7 +1,91 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Support Activity Tracker</title><script src="https://officeapis.public.onecdn.static.microsoft/1/office.js"></script><script src="office-backend.js?v=7.7.0"></script><script src="expanded-view.js?v=7.7.0"></script>
-<script src="compact-dropdown.js?v=7.7.0"></script><script src="fast-entry.js?v=7.7.0"></script><script src="ticket-maintenance.js?v=7.7.0"></script><script src="effort-editor.js?v=7.7.0"></script><script src="reports.js?v=7.7.0"></script><style>
-:root{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#19283b;background:#f4f6fa;font-size:14px;--navy:#143052;--blue:#2865bd;--line:#e0e6ee;--muted:#64758c}*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button,a.btn{cursor:pointer;border:0;background:var(--blue);color:white;border-radius:7px;font-weight:650;padding:10px 15px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px}button:disabled{opacity:.5;cursor:default}button.secondary,a.secondary{background:#eef2f8;color:#25446b}button:hover,a.btn:hover{filter:brightness(.96)}header{background:var(--navy);color:#fff;padding:18px 28px;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}header h1{font-size:21px;margin:0;font-weight:700;letter-spacing:-.4px}.brand{display:flex;align-items:center;gap:11px}.brandmark{background:#397ad4;color:#fff;width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:18px}.sub{color:#afc4dd;font-size:12px;margin-top:3px}.identity{display:flex;gap:10px;align-items:center}.identity input{max-width:200px;background:#fff;color:#19283b}.shell{width:100%;max-width:none;margin:0;padding:18px clamp(10px,1.25vw,22px)}.nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}.nav button{background:transparent;color:#54677e;border:1px solid transparent}.nav button.active{background:white;color:var(--blue);border-color:#d7e2f2;box-shadow:0 2px 6px #243b5b0d}.nav .spacer{flex:1}.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:20px;box-shadow:0 2px 6px #23395108;margin-bottom:18px}.heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}h2,h3,p{margin:0}h2{font-size:23px;letter-spacing:-.6px}h3{font-size:16px;letter-spacing:-.2px}.muted{font-size:12px;color:var(--muted);line-height:1.55}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:12px;font-weight:650;color:#42536b}.field input,.field select,.field textarea,.identity input,input,select{padding:9px 10px;border:1px solid #cdd8e5;background:#fff;color:#182a40;border-radius:7px;min-width:0}.field textarea{min-height:78px;resize:vertical}.field.wide{grid-column:span 3}.filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.filters .field{min-width:135px}.filters input,.filters select{max-width:240px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin:18px 0}.metric{background:#fff;border:1px solid var(--line);border-radius:10px;padding:17px;min-height:112px}.metric .label{font-size:12px;color:var(--muted);font-weight:600}.metric strong{font-size:32px;display:block;margin:9px 0 4px;letter-spacing:-1.5px}.metric small{color:var(--muted);font-size:11px}.metric.alert strong{color:#a6680b}.split{display:grid;grid-template-columns:1fr 1fr;gap:16px}.barrow{display:grid;grid-template-columns:minmax(95px,1.2fr) 2fr 35px;gap:9px;align-items:center;margin:12px 0;font-size:12px}.track{height:10px;background:#edf1f6;border-radius:3px;overflow:hidden}.fill{height:100%;background:#3477c9;border-radius:3px}.tablewrap{overflow:auto;max-height:620px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{padding:11px 10px;text-align:left;border-bottom:1px solid #edf0f5;vertical-align:top}th{position:sticky;top:0;background:#f1f4f9;color:#52637a;font-weight:700;white-space:nowrap}td{min-width:90px;white-space:pre-wrap;overflow-wrap:anywhere}td.desc{min-width:220px;max-width:380px}td button{padding:6px 10px;font-size:12px}.pill{display:inline-block;padding:4px 8px;border-radius:5px;font-size:11px;font-weight:700;white-space:nowrap;background:#e8eff8;color:#2a598e}.done{background:#e2f4e8;color:#287145}.unknown{background:#fff1d5;color:#906312}.client{background:#fce9d7;color:#935219}.consultant{background:#e6edff;color:#3b5ea6}.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.hidden{display:none!important}.msg{padding:12px 14px;border-radius:8px;background:#e9f6ef;color:#196640;margin-bottom:16px;min-height:0}.msg.error{background:#fce9e7;color:#9a3430}.msg:empty{display:none}.section-title{margin:22px 0 11px;padding-top:15px;border-top:1px solid var(--line)}.inline{display:flex;align-items:center;gap:10px}.event{padding:12px 0;border-bottom:1px solid var(--line)}.event p{margin:7px 0;white-space:pre-wrap}.event details{font-size:12px;color:#54677e}.count{font-weight:650;color:var(--muted);font-size:12px}.small-pad{padding:12px}.linktext{color:var(--blue);font-weight:650}.empty{color:var(--muted);padding:18px 0;font-size:13px}.footer{font-size:12px;color:var(--muted);padding:8px 0}.data-notice{color:#935c16;background:#fff8e8;border:1px solid #f1e1bc;padding:10px 12px;border-radius:8px;font-size:12px;margin:12px 0}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #4285df;outline-offset:2px}@media(max-width:900px){.cards{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:repeat(2,1fr)}.field.wide{grid-column:span 2}.split{grid-template-columns:1fr}}@media(max-width:560px){.shell{padding:15px 12px}header{padding:15px}.grid{grid-template-columns:1fr}.field.wide{grid-column:span 1}.metric{padding:12px}.filters .field{min-width:100px}.nav .spacer{display:none}}
-@media(max-width:560px){header{padding:12px;gap:10px}header h1{font-size:16px}.identity{width:100%;justify-content:space-between}.identity input{max-width:72%}.shell{padding:8px}.nav{gap:4px}.nav button{padding:7px 8px;font-size:11px}.panel{padding:12px}.filters .field{min-width:100%;width:100%}.filters input,.filters select{max-width:100%;width:100%}h2{font-size:18px}.heading{align-items:flex-start}.cards{gap:6px}.metric{min-height:100px}.metric strong{font-size:25px}.barrow{grid-template-columns:minmax(80px,1.3fr) 1fr 25px}.tablewrap{max-height:400px}.field.wide{grid-column:span 1}.inline{flex-wrap:wrap}}
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Support Activity Tracker</title><script src="https://officeapis.public.onecdn.static.microsoft/1/office.js"></script><script src="office-backend.js?v=7.8.0"></script><script src="expanded-view.js?v=7.8.0"></script>
+<script src="compact-dropdown.js?v=7.8.0"></script><script src="fast-entry.js?v=7.8.0"></script><script src="ticket-maintenance.js?v=7.8.0"></script><script src="effort-editor.js?v=7.8.0"></script><script src="reports.js?v=7.8.0"></script><style>
+:root{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#152336;background:#f2f5fa;font-size:14px;--navy:#0f2744;--navy-2:#183a63;--blue:#2463eb;--blue-dark:#1d4ed8;--teal:#0d9488;--emerald:#15803d;--amber:#b45309;--line:#dde5f0;--line-soft:#edf1f7;--muted:#5e7087;--ease-out:cubic-bezier(.23,1,.32,1)}*{box-sizing:border-box}body{margin:0;-webkit-font-smoothing:antialiased}button,input,select,textarea{font:inherit}
+button,a.btn{cursor:pointer;border:0;background:var(--blue);color:#fff;border-radius:8px;font-weight:650;padding:9px 14px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:background-color .15s ease,color .15s ease,border-color .15s ease,box-shadow .15s ease,transform .14s var(--ease-out),opacity .15s ease}
+button:not(:disabled):active,a.btn:active{transform:scale(.98)}button:disabled{opacity:.48;cursor:default}button.secondary,a.secondary{background:#eef3f9;color:#1f3d63;border:1px solid #d9e3f0}@media(hover:hover) and (pointer:fine){button:not(:disabled):hover,a.btn:hover{background:var(--blue-dark)}button.secondary:not(:disabled):hover,a.secondary:hover{background:#e3ecf8;border-color:#c4d4e9}}
+/* Frozen app chrome: header + navigation tabs stay pinned while content scrolls beneath */
+.app-chrome{position:sticky;top:0;z-index:500;background:#fff;transition:box-shadow .18s ease}
+.app-chrome.is-scrolled{box-shadow:0 8px 24px -8px rgba(15,39,68,.16)}
+header{background:linear-gradient(135deg,var(--navy) 0%,var(--navy-2) 100%);color:#fff;padding:11px clamp(12px,1.5vw,26px);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:750;letter-spacing:-.35px;line-height:1.15}.brand{display:flex;align-items:center;gap:10px}.brandmark{background:linear-gradient(145deg,#3b82f6,#1d4ed8);color:#fff;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:800;font-size:15px;box-shadow:inset 0 1px 0 rgba(255,255,255,.28)}.sub{color:#b6cae3;font-size:11.5px;margin-top:1px}
+.identity{display:flex;gap:8px;align-items:center;font-size:12.5px;color:#dbe7f6}.identity input{max-width:195px;padding:6px 10px;background:rgba(255,255,255,.97);color:#152336;border:1px solid rgba(255,255,255,.3);border-radius:7px;font-weight:600}
+.nav{display:flex;align-items:center;gap:5px;padding:7px clamp(10px,1.4vw,24px);background:rgba(255,255,255,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}
+.nav button{background:transparent;color:#4c6079;border:1px solid transparent;padding:7px 12px;font-size:13px;font-weight:600;border-radius:8px;white-space:nowrap;flex-shrink:0}
+@media(hover:hover) and (pointer:fine){.nav button:not(:disabled):not(.active):hover{background:#f1f5fb;color:#183459}}
+.nav button.active{background:#eff5ff;color:var(--blue);border-color:#c6dafc;font-weight:700;box-shadow:0 1px 3px rgba(36,99,235,.08)}
+.nav button.secondary{background:#f3f6fb;color:#213f66;border-color:#d8e2ef}.nav #expandView{background:var(--blue);color:#fff}
+.nav .spacer{flex:1;min-width:6px}
+@media(prefers-reduced-transparency:reduce){.nav{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+.shell{width:100%;max-width:1640px;margin:0 auto;padding:14px clamp(10px,1.4vw,24px) 26px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:0 1px 3px rgba(15,39,68,.04),0 6px 18px -10px rgba(15,39,68,.06);margin-bottom:16px}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}h2,h3,h4,p{margin:0}h2{font-size:20px;font-weight:750;letter-spacing:-.45px;color:#0f243d}h3{font-size:15.5px;font-weight:700;letter-spacing:-.2px;color:#132a46}.muted{font-size:12px;color:var(--muted);line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:11.5px;font-weight:650;color:#42556d;letter-spacing:.01em}
+.field input,.field select,.field textarea,input,select{padding:8px 10px;border:1px solid #cbd6e4;background:#fff;color:#152336;border-radius:8px;min-width:0;transition:border-color .15s ease,box-shadow .15s ease}
+.field input:hover,.field select:hover,.field textarea:hover{border-color:#aebfd4}.field textarea{min-height:78px;resize:vertical}.field.wide{grid-column:span 3}
+.filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap}.filters .field{min-width:132px}.filters input,.filters select{max-width:240px}
+.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:14px 0 8px}
+.metric{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 15px;display:flex;flex-direction:column;justify-content:space-between;min-height:112px;font-variant-numeric:tabular-nums;transition:border-color .15s ease,box-shadow .15s ease,transform .14s var(--ease-out)}
+.metric[data-drill]{cursor:pointer}@media(hover:hover) and (pointer:fine){.metric[data-drill]:hover{border-color:#9ebcf2;box-shadow:0 6px 16px -8px rgba(36,99,235,.2)}}.metric[data-drill]:active{transform:scale(.99)}
+.metric::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3.5px;border-radius:0 4px 4px 0;background:var(--accent,#2463eb)}
+.metric.m-emerald{--accent:#16a34a}.metric.m-teal{--accent:#0d9488}.metric.m-navy{--accent:#334155}.metric.m-amber{--accent:#d97706}.metric.alert{--accent:#d97706;background:#fffdf8;border-color:#f3d9a4}
+.metric-top{display:flex;align-items:center;justify-content:space-between;gap:6px}.metric .label{font-size:12px;color:#4e6178;font-weight:650}
+.metric strong{font-size:28px;font-weight:800;display:block;margin:6px 0 3px;letter-spacing:-1px;color:#0f243d;line-height:1.1}.metric.alert strong{color:#9a5206}
+.metric small{color:var(--muted);font-size:11.5px;line-height:1.35;display:block}.metric-badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#eef4ff;color:#1e4fc2;white-space:nowrap}.metric-badge.good{background:#e3f6eb;color:#166534}.metric-badge.warn{background:#fef3c7;color:#92400e}
+.mini-seg{display:flex;height:6px;border-radius:999px;overflow:hidden;background:#edf1f7;margin-top:7px;gap:1px}.mini-seg i{display:block;height:100%}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:16px}.barrow{display:grid;grid-template-columns:minmax(95px,1.2fr) 2fr auto;gap:9px;align-items:center;margin:10px 0;font-size:12.5px;font-variant-numeric:tabular-nums}.track{height:8px;background:#edf1f7;border-radius:999px;overflow:hidden}.fill{height:100%;background:var(--blue);border-radius:999px}
+.tablewrap{overflow:auto;max-height:580px;border:1px solid var(--line-soft);border-radius:10px}table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}th,td{padding:10px 11px;text-align:left;border-bottom:1px solid var(--line-soft);vertical-align:top}th{position:sticky;top:0;z-index:2;background:#f5f8fc;color:#485b73;font-weight:700;font-size:11.5px;letter-spacing:.01em;white-space:nowrap;border-bottom:1px solid var(--line)}
+@media(hover:hover) and (pointer:fine){tbody tr:hover td{background:#f8fbff}}
+td{min-width:64px;white-space:pre-wrap;overflow-wrap:anywhere}td.desc{min-width:190px;max-width:360px}td:last-child{min-width:0;white-space:nowrap}td button{padding:5px 9px;font-size:12px;white-space:nowrap}td .toolbar{flex-wrap:nowrap;gap:6px}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;white-space:nowrap;background:#e8effa;color:#235089}.done{background:#e1f5e8;color:#1d6b3c}.unknown{background:#fef2d6;color:#8f5d0d}.client{background:#fdebd9;color:#934d14}.consultant{background:#e5edff;color:#2c529e}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.hidden{display:none!important}
+.top-bars{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}.top-bars:empty{display:none}
+.msg{padding:9px 13px;border-radius:9px;background:#e7f6ed;border:1px solid #c3e8d1;color:#155e38;margin-bottom:12px;font-size:12.5px;font-weight:600}.msg.error{background:#fdeceb;border-color:#f5c6c2;color:#992f2b}.msg:empty{display:none}
+.alias-bar{font-size:12px;color:var(--muted);margin:0 0 10px}.alias-bar summary{cursor:pointer;user-select:none;font-weight:600;color:#4a5d75;display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:6px}.alias-bar[open]{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.section-title{margin:20px 0 10px;padding-top:14px;border-top:1px solid var(--line)}.inline{display:flex;align-items:center;gap:10px}.event{padding:12px 0;border-bottom:1px solid var(--line-soft)}.event p{margin:6px 0;white-space:pre-wrap}.event details{font-size:12px;color:#54677e}.count{font-weight:650;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.small-pad{padding:12px}.linktext{color:var(--blue);font-weight:650}.empty{color:var(--muted);padding:16px 0;font-size:13px}.footer{font-size:12px;color:var(--muted);padding:8px 0}.data-notice{color:#935c16;background:#fff8e8;border:1px solid #f1e1bc;padding:10px 12px;border-radius:9px;font-size:12.5px;margin:10px 0}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}
+/* Executive PM Dashboard components */
+.dash-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line-soft)}
+.dash-bar{display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.seg-pills{display:inline-flex;flex-wrap:wrap;gap:3px;background:#eef3f9;padding:3px;border-radius:9px;border:1px solid #dde6f2}
+.seg-pills button{background:transparent;color:#475b74;border:0;padding:5px 10px;font-size:12px;font-weight:650;border-radius:6px;box-shadow:none}
+@media(hover:hover) and (pointer:fine){.seg-pills button:not(.on):hover{background:rgba(255,255,255,.65);color:#152c4a}}
+.seg-pills button.on{background:#fff;color:var(--blue);box-shadow:0 1px 3px rgba(15,39,68,.1)}
+.dash-visuals{display:grid;grid-template-columns:1.58fr 1fr;gap:16px;margin-bottom:16px;align-items:stretch}
+.dash-visuals>.panel{margin-bottom:0;display:flex;flex-direction:column}
+.viz-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.viz-stage{flex:1;min-height:215px;display:flex;flex-direction:column;justify-content:flex-start;padding-top:4px}
+.viz-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid var(--line-soft);font-size:11.5px;color:var(--muted)}
+.dyn-row{display:grid;grid-template-columns:minmax(105px,1.15fr) 2.4fr minmax(78px,auto);gap:10px;align-items:center;padding:6px 8px;border-radius:8px;font-size:12.5px;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .12s ease}
+@media(hover:hover) and (pointer:fine){.dyn-row:hover{background:#f3f7fe}}
+.dyn-row .dyn-lbl{font-weight:600;color:#1b314e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dyn-tracks{display:flex;flex-direction:column;gap:3px}.dyn-track{height:9px;background:#edf2f8;border-radius:999px;overflow:hidden;display:flex}
+.dyn-val{text-align:right;font-weight:700;color:#152c4a;white-space:nowrap}.dyn-val small{font-weight:500;color:var(--muted);margin-left:4px}
+.svg-chart{width:100%;height:auto;max-height:255px;overflow:visible;display:block}
+.svg-chart .bar-hit{cursor:pointer;transition:opacity .12s ease}@media(hover:hover) and (pointer:fine){.svg-chart .bar-hit:hover{opacity:.82}}
+.donut-wrap{display:grid;grid-template-columns:175px 1fr;gap:16px;align-items:center;padding:6px 0}
+.donut-leg{display:flex;flex-direction:column;gap:5px;max-height:220px;overflow:auto}
+.donut-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:7px;font-size:12.5px;cursor:pointer;font-variant-numeric:tabular-nums}
+@media(hover:hover) and (pointer:fine){.donut-item:hover{background:#f3f7fe}}
+.Swatch{width:9px;height:9px;border-radius:3px;flex-shrink:0;display:inline-block;margin-right:6px}
+.health-box{background:#f8fafd;border:1px solid var(--line);border-radius:11px;padding:12px 14px;margin-bottom:14px}
+.health-bar{display:flex;height:10px;border-radius:999px;overflow:hidden;background:#e9eef5;gap:2px;margin:9px 0}
+.health-legend{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:12px;font-variant-numeric:tabular-nums}
+.health-legend div{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 7px;background:#fff;border:1px solid var(--line-soft);border-radius:7px;cursor:pointer}
+.top-tkt{display:flex;flex-direction:column;gap:7px}
+.top-tkt-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:9px;align-items:center;padding:7px 9px;border:1px solid var(--line-soft);border-radius:9px;background:#fcfdff;font-size:12.5px;transition:border-color .14s ease,background-color .14s ease}
+@media(hover:hover) and (pointer:fine){.top-tkt-row:hover{border-color:#c8daf5;background:#f5f9ff}}
+.top-tkt-main{min-width:0}.top-tkt-main strong{color:#153661;font-size:12.5px}.top-tkt-desc{display:block;color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.perf-table th[data-psort]{cursor:pointer;user-select:none}@media(hover:hover) and (pointer:fine){.perf-table th[data-psort]:hover{color:var(--blue);background:#eaf1fb}}
+.perf-table tr.perf-tot td{font-weight:750;background:#f3f7fc;border-top:2px solid var(--line)}
+.avatar{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#e4eefc;color:#1d4ed8;font-size:11px;font-weight:750;margin-right:7px;flex-shrink:0}
+.cell-bar{display:flex;align-items:center;gap:8px}.cell-bar i{display:inline-block;height:6px;border-radius:999px;background:#0d9488;min-width:2px}
+.wb-tabs{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--line-soft)}
+.wb-badge{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:750;background:#e5ecf6;color:#28466e;margin-left:4px}.seg-pills button.on .wb-badge{background:#dbeafe;color:#1d4ed8}
+.wb-badge.warn{background:#fef3c7;color:#92400e}
+@media(max-width:1120px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}.dash-visuals{grid-template-columns:1fr}}
+@media(max-width:760px){.cards{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:repeat(2,1fr)}.field.wide{grid-column:span 2}.split{grid-template-columns:1fr}.donut-wrap{grid-template-columns:1fr;justify-items:center}.donut-leg{width:100%}}
+@media(max-width:560px){header{padding:9px 12px;gap:8px}header h1{font-size:15.5px}.brandmark{width:30px;height:30px;font-size:13.5px}.identity{width:100%;justify-content:space-between}.identity input{max-width:68%}.nav{padding:6px 10px;gap:4px}.nav button{padding:6px 10px;font-size:12px}.shell{padding:10px 8px 20px}.panel{padding:13px}.filters .field{min-width:100%;width:100%}.filters input,.filters select{max-width:100%;width:100%}h2{font-size:18px}.heading{align-items:flex-start}.cards{grid-template-columns:1fr 1fr;gap:8px}.metric{min-height:96px;padding:11px 12px}.metric strong{font-size:23px}.grid{grid-template-columns:1fr}.field.wide{grid-column:span 1}.tablewrap{max-height:420px}.inline{flex-wrap:wrap}.dyn-row{grid-template-columns:minmax(84px,1fr) 1.5fr auto}}
 
 .assignment-box{border:1px solid #d6e2f0;background:#f7faff;padding:16px;border-radius:10px}
 .assignment-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
@@ -23,12 +107,16 @@
 .ticket-effort-cards .effort-preview{background:#edf7f2;border:1px solid #d3e8db}.ticket-effort-cards .effort-preview strong{color:#207347}
 .ticket-effort-breakdown{max-height:188px;overflow:auto;margin-top:10px}.ticket-effort-breakdown td{min-width:0;padding:8px}.ticket-effort-breakdown th{padding:8px}
 @media(max-width:560px){.ticket-effort-cards{grid-template-columns:1fr 1fr}.ticket-effort-cards .effort-preview{grid-column:span 2}.ticket-effort-summary{padding:12px}.ticket-effort-cards strong{font-size:18px}}
- .shell,.panel,.split,.grid,.tablewrap{min-width:0}.shell{overflow-x:hidden}.tablewrap{max-width:100%}.panel{padding:clamp(12px,1.3vw,22px)}
+ .shell,.panel,.split,.grid,.tablewrap{min-width:0}.tablewrap{max-width:100%}.panel{padding:clamp(13px,1.3vw,20px)}
 .manage-preview{border:1px solid #d8e3f1;background:#f7faff;border-radius:8px;padding:13px;line-height:1.5;overflow-wrap:anywhere}
 .manage-preview p{margin-top:5px}.manage-action{color:#8f3a25!important}.duplicate-alert{margin-top:6px;color:#a13c26;font-size:12px;line-height:1.4}
 @media(max-width:560px){.shell{padding:8px}.panel{padding:12px}#manageTargetField{grid-column:span 1!important}}
-</style></head><body><header><div class="brand"><div class="brandmark">AT</div><div><h1>Support Activity Tracker</h1><div class="sub">SharePoint Excel · V7.7</div></div></div><div class="identity"><label for="actor">Your name *</label><input id="actor" list="personList" placeholder="Enter your name" autocomplete="name"><datalist id="personList"></datalist></div></header><main class="shell"><nav class="nav"><button data-tab="dashboard" class="active">Dashboard</button><button data-tab="records">Tickets &amp; activities</button><button data-tab="entry">Add / update</button><button data-tab="fast">Fast Entry</button><button data-tab="manage">Manage entries</button><button data-tab="history">Daily history</button><button data-tab="reports">Reports &amp; export</button><span class="spacer"></span><button class="secondary" id="refresh">Refresh</button><button id="expandView" class="hidden" type="button">⛶ Expand view</button><button id="closeView" class="hidden secondary" type="button">Return to Excel</button></nav><div id="startupPanel" class="panel small-pad"><div class="heading" style="margin-bottom:0"><div><h3 id="startupStatus" role="status" aria-live="polite">Opening Activity Tracker…</h3><p id="startupHint" class="muted">Connecting to your open Excel workbook.</p></div><div class="toolbar"><button id="retryStart" class="secondary hidden" type="button">Retry connection</button><button id="reloadAddin" class="secondary hidden" type="button">Reload add-in</button></div></div></div><div id="workbookNotice" class="data-notice hidden"></div><div id="message" role="status" class="msg"></div><details style="margin:0 0 12px"><summary>Pending-side settings</summary><div class="field" style="margin-top:8px"><label for="clientAliases">Client owner aliases (comma-separated, saved in this browser)</label><input id="clientAliases" placeholder="Client or business owner name"><p class="muted">Use the same aliases on every device to classify existing pending-owner labels consistently.</p></div></details>
-<section id="dashboard"><div class="panel"><div class="heading"><div><h2>Team dashboard</h2><p class="muted" id="scopeLabel">Current team overview</p></div><span class="count" id="refreshed"></span></div><div class="filters"><div class="field"><label for="perspective">Perspective</label><select id="perspective"><option value="team">Project manager / team</option><option value="consultant">Consultant</option></select></div><div class="field" id="personField"><label for="person">Consultant</label><select id="person"></select></div><div class="field"><label for="period">Period</label><select id="period"><option value="month">Monthly</option><option value="range">Date range</option><option value="all">All time</option></select></div><div class="field" id="monthField"><label for="month">Month</label><input type="month" id="month"></div><div class="field hidden" id="fromField"><label for="from">From</label><input type="date" id="from"></div><div class="field hidden" id="toField"><label for="to">To</label><input type="date" id="to"></div></div><div id="rangeWarning" class="data-notice hidden"></div><div class="cards" id="metrics"></div><p class="muted">Created and resolved counts follow their dates; daily updates follow activity date. Open backlog and pending ownership are current snapshots, not historical month-end counts. Missing status is reported separately.</p></div><div class="split"><div class="panel"><h3>Current pending ownership</h3><div id="pendingChart"></div></div><div class="panel"><h3>Created cohort: current status</h3><div id="statusChart"></div></div><div class="panel"><h3>Created tickets by module</h3><p class="muted">Shared tickets can appear in more than one module.</p><div id="moduleChart"></div></div><div class="panel"><h3>Daily updates in period</h3><div id="dailyChart"></div></div><div class="panel"><h3>Logged effort by consultant</h3><p class="muted">Hours are credited only to the person who logged them.</p><div id="effortChart"></div></div><div class="panel"><h3>Highest-effort tickets</h3><p class="muted">Top 10 tickets by logged effort in the selected period.</p><div id="ticketHoursChart"></div></div></div><div class="panel"><div class="heading"><div><h3>Consultant activity summary</h3><p class="muted">Shared assignments count once for each consultant; person totals may exceed team totals. Updates and hours are attributed to the user who logged them.</p></div></div><div class="tablewrap" id="performance"></div></div><div class="panel"><div class="heading"><div><h3>Ticket-level effort &amp; assignments</h3><p id="effortScope" class="muted">One line per Entry ID. Hours are scoped to the selected period.</p></div><div class="field"><label for="effortFilter">Show tickets</label><select id="effortFilter"><option value="all">All scoped tickets</option><option value="created">Created in period</option><option value="logged">Worked on in period</option><option value="resolved">Resolved in period</option><option value="open">Current open tickets</option></select></div></div><div class="filters compact-filter"><div class="field"><label for="effortSearch">Search tickets</label><input id="effortSearch" placeholder="Ticket number or description"></div><div class="field"><label for="effortStatus">Status</label><select id="effortStatus"><option value="">All statuses</option></select></div><div class="field"><label for="effortModule">Module</label><select id="effortModule"><option value="">All modules</option></select></div><div class="field"><label for="effortAssignee">Assigned to</label><select id="effortAssignee"><option value="">All consultants</option></select></div><div class="field"><label for="effortPending">Pending side</label><select id="effortPending"><option value="">All sides</option><option>Client</option><option>Consultant</option><option>Other / review</option><option>Not specified</option><option>Not applicable</option></select></div><div class="field"><label for="effortSort">Sort by</label><select id="effortSort"><option value="hours">Highest effort</option><option value="low">Lowest effort</option><option value="recent">Newest created</option><option value="ticket">Ticket number</option></select></div></div><div class="tablewrap" id="ticketEffort"></div><div class="pagination" id="effortPager"></div></div><div class="panel"><div class="heading"><div><h3>Current open items needing attention</h3><p class="muted">Client ageing requires a recorded business-pending date. Unknown statuses are listed separately in ticket filters.</p></div></div><div class="tablewrap" id="attention"></div></div></section>
+</style></head><body><div class="app-chrome" id="appChrome"><header><div class="brand"><div class="brandmark">AT</div><div><h1>Support Activity Tracker</h1><div class="sub">SharePoint Excel · V7.8</div></div></div><div class="identity"><label for="actor">Your name *</label><input id="actor" list="personList" placeholder="Enter your name" autocomplete="name"><datalist id="personList"></datalist></div></header><nav class="nav"><button data-tab="dashboard" class="active">Dashboard</button><button data-tab="records">Tickets &amp; activities</button><button data-tab="entry">Add / update</button><button data-tab="fast">Fast Entry</button><button data-tab="manage">Manage entries</button><button data-tab="history">Daily history</button><button data-tab="reports">Reports &amp; export</button><span class="spacer"></span><button class="secondary" id="refresh">Refresh</button><button id="expandView" class="hidden" type="button">⛶ Expand view</button><button id="closeView" class="hidden secondary" type="button">Return to Excel</button></nav></div><main class="shell"><div id="startupPanel" class="panel small-pad"><div class="heading" style="margin-bottom:0"><div><h3 id="startupStatus" role="status" aria-live="polite">Opening Activity Tracker…</h3><p id="startupHint" class="muted">Connecting to your open Excel workbook.</p></div><div class="toolbar"><button id="retryStart" class="secondary hidden" type="button">Retry connection</button><button id="reloadAddin" class="secondary hidden" type="button">Reload add-in</button></div></div></div><div id="workbookNotice" class="data-notice hidden"></div><div id="message" role="status" class="msg"></div><details class="alias-bar"><summary>⚙ Pending-side settings</summary><div class="field" style="margin-top:8px"><label for="clientAliases">Client owner aliases (comma-separated, saved in this browser)</label><input id="clientAliases" placeholder="Client or business owner name"><p class="muted">Use the same aliases on every device to classify existing pending-owner labels consistently.</p></div></details>
+<section id="dashboard"><div class="panel"><div class="dash-head"><div><h2 id="dashTitle">Executive delivery dashboard</h2><p class="muted" id="scopeLabel">Current team overview</p></div><div class="toolbar"><div class="seg-pills" id="quickPeriods" aria-label="Quick period"><button type="button" data-qperiod="this_month">This month</button><button type="button" data-qperiod="last_month">Last month</button><button type="button" data-qperiod="90d">Last 90 days</button><button type="button" data-qperiod="all">All time</button></div><span class="pill" id="refreshed" style="background:#f1f5fb;color:#475b74;font-weight:600"></span></div></div><div class="dash-bar"><div class="filters"><div class="field"><label for="perspective">Perspective</label><select id="perspective"><option value="team">Project manager / team</option><option value="consultant">Consultant</option></select></div><div class="field" id="personField"><label for="person">Consultant</label><select id="person"></select></div><div class="field"><label for="period">Period</label><select id="period"><option value="month">Monthly</option><option value="range">Date range</option><option value="all">All time</option></select></div><div class="field" id="monthField"><label for="month">Month</label><input type="month" id="month"></div><div class="field hidden" id="fromField"><label for="from">From</label><input type="date" id="from"></div><div class="field hidden" id="toField"><label for="to">To</label><input type="date" id="to"></div></div></div><div id="rangeWarning" class="data-notice hidden"></div><div class="cards" id="metrics"></div><p class="muted" style="font-size:11.5px">Created &amp; resolved follow ticket dates; effort &amp; updates follow activity date. Open backlog and pending ownership reflect current live queue status. Click any KPI card or chart bar to drill down.</p></div>
+<div class="dash-visuals"><div class="panel"><div class="viz-toolbar"><div><h3 id="dynTitle">Team &amp; workload analytics</h3><p class="muted" id="dynSub">Dynamic breakdown · click any item to filter tickets below</p></div><div class="seg-pills" id="dynViz" aria-label="Chart style"><button type="button" data-viz="bars" class="on">Bars</button><button type="button" data-viz="cols">Columns</button><button type="button" data-viz="donut">Donut</button></div></div><div class="viz-toolbar" style="margin-bottom:10px"><div class="seg-pills" id="dynDim" aria-label="Dimension"><button type="button" data-dim="consultant" class="on">Consultants</button><button type="button" data-dim="trend">Trend</button><button type="button" data-dim="module">Modules</button><button type="button" data-dim="project">Projects</button><button type="button" data-dim="workflow">Status &amp; pending</button></div><div class="seg-pills" id="dynMetric" aria-label="Metric"><button type="button" data-metric="hours" class="on">Effort hours</button><button type="button" data-metric="flow">Created vs Resolved</button><button type="button" data-metric="open">Open backlog</button><button type="button" data-metric="worked">Tickets worked</button></div></div><div id="dynStage" class="viz-stage"></div><div class="viz-foot"><span id="dynSummary"></span><button type="button" class="secondary hidden" id="dynClearDrill" style="padding:3px 9px;font-size:11.5px">Clear drill-down ✕</button></div></div>
+<div class="panel"><div class="heading" style="margin-bottom:10px"><div><h3>Queue health &amp; top effort</h3><p class="muted">Live pending split and highest-effort tickets in period</p></div></div><div class="health-box"><div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:#1e3656"><span>Current open ownership</span><span id="healthTotal" class="muted" style="font-weight:650"></span></div><div class="health-bar" id="healthBar"></div><div class="health-legend" id="healthLegend"></div></div><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:7px"><h4 style="font-size:13px;color:#162d4b">Top effort tickets in period</h4><span class="muted" style="font-size:11.5px" id="topEffortMeta"></span></div><div id="ticketHoursChart" class="top-tkt"></div></div></div>
+<div class="panel"><div class="heading" style="margin-bottom:10px"><div><h3>Team &amp; consultant scorecard</h3><p class="muted">Click any column header to sort, or click a consultant to inspect their individual view. Hours are credited to the person who logged them.</p></div><button type="button" class="secondary hidden" id="resetTeamView" style="padding:5px 11px;font-size:12px">← Back to full team</button></div><div class="tablewrap" id="performance"></div></div>
+<div class="panel" id="dashWorkbench"><div class="wb-tabs"><div class="seg-pills" id="wbSwitch" role="tablist"><button type="button" role="tab" data-wb="effort" class="on">Ticket effort &amp; assignments <span class="wb-badge" id="effBadge">0</span></button><button type="button" role="tab" data-wb="attention">Open items needing attention <span class="wb-badge warn" id="attnBadge">0</span></button></div><span class="muted" id="wbHint">One line per ticket · hours scoped to selected period</span></div><div id="effortPane"><div class="filters compact-filter" style="justify-content:space-between"><div class="filters" style="flex:1"><div class="field"><label for="effortSearch">Search tickets</label><input id="effortSearch" placeholder="Ticket number or description"></div><div class="field"><label for="effortFilter">Show tickets</label><select id="effortFilter"><option value="all">All scoped tickets</option><option value="logged">Worked on in period</option><option value="created">Created in period</option><option value="resolved">Resolved in period</option><option value="open">Current open tickets</option></select></div><div class="field"><label for="effortStatus">Status</label><select id="effortStatus"><option value="">All statuses</option></select></div><div class="field"><label for="effortModule">Module</label><select id="effortModule"><option value="">All modules</option></select></div><div class="field"><label for="effortAssignee">Assigned to</label><select id="effortAssignee"><option value="">All consultants</option></select></div><div class="field"><label for="effortPending">Pending side</label><select id="effortPending"><option value="">All sides</option><option>Client</option><option>Consultant</option><option>Other / review</option><option>Not specified</option><option>Not applicable</option></select></div><div class="field"><label for="effortSort">Sort by</label><select id="effortSort"><option value="hours">Highest effort</option><option value="low">Lowest effort</option><option value="recent">Newest created</option><option value="ticket">Ticket number</option></select></div></div></div><p id="effortScope" class="muted" style="margin-bottom:8px"></p><div class="tablewrap" id="ticketEffort"></div><div class="pagination" id="effortPager"></div></div><div id="attentionPane" class="hidden"><p class="muted" style="margin-bottom:8px">Sorted by oldest client-pending ageing first so blockers surface immediately. Unknown statuses can be filtered under Tickets &amp; activities.</p><div class="tablewrap" id="attention"></div></div></div></section>
 <section id="records" class="hidden"><div class="panel"><div class="heading"><div><h2>Tickets &amp; activities</h2><p class="muted">One row per client ticket. Daily work is recorded separately.</p></div><button onclick="newEntry()">+ New ticket</button></div><div class="filters"><div class="field" style="flex:1;min-width:220px"><label for="search">Search all fields</label><input id="search" placeholder="Ticket, description, entry ID, owner…" style="max-width:none"></div><div class="field"><label for="recordPerson">Assigned to</label><select id="recordPerson"></select></div><div class="field"><label for="recordStatus">Status</label><select id="recordStatus"><option value="">All statuses</option></select></div><div class="field"><label for="recordPending">Pending side</label><select id="recordPending"><option value="">All</option><option>Client</option><option>Consultant</option><option>Not specified</option><option>Other / review</option><option>Not applicable</option></select></div><div class="field"><label for="recordBasis">Date basis</label><select id="recordBasis"><option value="all">Any date</option><option value="created">Created date</option><option value="worked">Activity date</option><option value="resolved">Resolved date</option><option value="pending">Business-pending date</option></select></div><div class="field hidden" id="recordFromField"><label for="recordFrom">From</label><input id="recordFrom" type="date"></div><div class="field hidden" id="recordToField"><label for="recordTo">To</label><input id="recordTo" type="date"></div></div><div id="recordSummary" class="record-summary"></div><p class="count" id="recordCount" style="margin:15px 0 8px"></p><div class="tablewrap" id="recordsTable"></div><div class="pagination" id="recordPager"></div></div></section>
 <section id="entry" class="hidden"><div class="panel"><div class="heading"><div><h2 id="entryHeading">New ticket</h2><p class="muted" id="entrySub">Create one ticket, then log work against it.</p></div><div class="toolbar"><button class="secondary" type="button" onclick="show('fast')">Fast Entry</button><button class="secondary" onclick="newEntry()">+ New ticket</button></div></div><div class="field" style="margin-bottom:14px"><label for="find">Find an existing ticket</label><input id="find" list="entryList" placeholder="Enter client ticket number or Entry ID"><datalist id="entryList"></datalist><span class="muted">Pick a ticket from the list (or type its number and press Enter). Its details load straight away.</span></div><div id="switchGuard" class="data-notice hidden" role="alert"><span id="switchGuardText">You have unsaved changes on this ticket.</span> <button type="button" id="switchGuardGo">Discard changes &amp; continue</button> <button type="button" class="secondary" id="switchGuardStay">Keep editing</button></div><div id="ticketSummary" class="ticket-summary hidden"></div><div id="ticketEffortSummary" class="ticket-effort-summary hidden" aria-label="Ticket effort summary"></div><form id="entryForm"><div class="toolbar hidden" id="editTools"><button class="secondary" type="button" id="toggleMetadata">Hide ticket details</button><span class="muted" id="metadataHint">Change any detail below, add today’s note / hours, then save. Unchanged details are not rewritten.</span></div><div id="metadataPanel"><div class="grid" id="fields"></div></div><div id="quickWorkflow" class="grid hidden" style="margin-top:14px"><div class="field"><label for="quickStatus">Current status</label><select id="quickStatus"></select></div><div class="field"><label for="quickPending">Pending with</label><select id="quickPending"></select></div></div><div class="section-title"><h3>Daily work log</h3><p class="muted">Notes and effort are optional. The update is attributed to the person in Updated by.</p></div><div class="grid"><div class="field"><label for="entryActor">Updated by *</label><input id="entryActor" list="personList" placeholder="Enter your name" autocomplete="name" required></div><div class="field"><label for="activityDate">Activity date *</label><input id="activityDate" required type="date"></div><div class="field"><label for="hours">Effort hours (optional)</label><input id="hours" type="number" min="0" max="24" step="0.25" placeholder="e.g. 2.5"><span id="hoursPreview" class="muted" aria-live="polite"></span></div><div class="field wide"><label for="note">What did you work on today? (optional)</label><textarea id="note" placeholder="Progress, next action, blocker or feedback"></textarea></div></div><div id="editWarning" class="data-notice hidden"></div><div class="toolbar" style="margin-top:17px"><button id="saveBtn" type="submit">Create ticket</button><button type="button" class="secondary" onclick="show('records')">Cancel</button></div></form></div><div id="entryHistory" class="panel hidden"><h3>Activity history for this ticket</h3><div id="entryEvents"></div></div></section>
 <section id="fast" class="hidden"></section><section id="reports" class="hidden"></section><section id="manage" class="hidden"></section><section id="history" class="hidden"><div class="panel"><div class="heading"><div><h2>Daily activity history</h2><p class="muted">Shows updates recorded in the Activity History worksheet. Direct cell edits refresh current data but do not create daily-log entries.</p></div></div><div class="filters"><div class="field"><label for="historyFrom">From</label><input type="date" id="historyFrom"></div><div class="field"><label for="historyTo">To</label><input type="date" id="historyTo"></div><div class="field"><label for="historyPerson">Logged by</label><select id="historyPerson"></select></div><div class="field" style="flex:1"><label for="historySearch">Search</label><input id="historySearch" placeholder="Entry ID, daily note, status…"></div></div><div id="historyList"></div><div class="pagination" id="historyPager"></div></div></section><p class="footer">This add-in updates the open workbook. Your name is self-entered for activity history. Excel handles coauthoring; reload before saving overlapping changes.</p></main>
@@ -49,7 +137,27 @@ function debounce(fn,ms=220){let t;return(...a)=>{clearTimeout(t);t=setTimeout((
 function effortIndex(){if(effortSource!==data.events){effortSource=data.events;fullEffortReport=TrackerStore.effortReport(data.events)}return fullEffortReport}
 const fieldId=k=>'f'+fields.indexOf(k);
 const norm=v=>String(v??'').trim().toLowerCase();const persons=v=>[...new Set(String(v??'').split(/[\/,;\n]+/).map(x=>x.trim()).filter(x=>x&&x!=='-').map(norm))];const assigned=TrackerStore.assigned;const monthKey=v=>{let m=String(v??'').match(/^([A-Za-z]{3})-(\d{2})$/);if(!m)return '';let i=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[1].toLowerCase());return i<0?'':`20${m[2]}-${String(i+1).padStart(2,'0')}`};const todayLocal=()=>{let d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};const labelFor=r=>`${r['Ticket Number']||'No client number'} | ${r['Entry ID']} | ${String(r['Ticket Description']||r['Brief Description']||'No description').replace(/\s+/g,' ').slice(0,85)}`;
-function message(t='',error=false){$('message').textContent=t;$('message').classList.toggle('error',error)}function show(n){if(saving&&n!==tab)return;tab=n;for(const x of ['dashboard','records','entry','fast','manage','history','reports'])$(x).classList.toggle('hidden',x!==n);document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===n));if(n==='dashboard')draw();if(n==='records')drawRecords();if(n==='history')drawHistory();if(n==='fast')globalThis.FastEntry?.refresh();if(n==='manage')globalThis.TicketMaintenance?.refresh();if(n==='reports')globalThis.TrackerReports?.refresh()}
+function message(t='',error=false){$('message').textContent=t;$('message').classList.toggle('error',error)}
+function show(n){if(saving&&n!==tab)return;const changed=tab!==n;tab=n;for(const x of ['dashboard','records','entry','fast','manage','history','reports'])$(x).classList.toggle('hidden',x!==n);let act=null;document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===n;b.classList.toggle('active',on);if(on)act=b});try{if(changed&&window.scrollY>40)window.scrollTo(0,0);act?.scrollIntoView?.({block:'nearest',inline:'nearest'})}catch{}if(n==='dashboard')draw();if(n==='records')drawRecords();if(n==='history')drawHistory();if(n==='fast')globalThis.FastEntry?.refresh();if(n==='manage')globalThis.TicketMaintenance?.refresh();if(n==='reports')globalThis.TrackerReports?.refresh()}
+// Date-sorted event index for O(log E + K) period lookups on 2.5L+ history rows.
+let evIdxSrc=null,evIdx=[];
+function sortedEvents(){
+  if(evIdxSrc!==data.events){evIdxSrc=data.events;evIdx=data.events.slice().reverse();evIdx.sort((a,b)=>(a.activity_date||'').localeCompare(b.activity_date||''))}
+  return evIdx;
+}
+function eventSliceBounds(list,b){
+  let lo=0,hi=list.length,start=0,end=list.length;
+  if(b[0]){lo=0;hi=list.length;while(lo<hi){const m=(lo+hi)>>1;if((list[m].activity_date||'')<b[0])lo=m+1;else hi=m}start=lo}
+  if(b[1]){lo=start;hi=list.length;while(lo<hi){const m=(lo+hi)>>1;if((list[m].activity_date||'')<=b[1])lo=m+1;else hi=m}end=lo}
+  return [start,end];
+}
+function eventsInRange(b,person='',newestFirst=false){
+  if(!b[0]&&!b[1]&&!person)return newestFirst?data.events:sortedEvents();
+  const list=sortedEvents(),[start,end]=eventSliceBounds(list,b),p=norm(person),out=[];
+  if(newestFirst){for(let i=end-1;i>=start;i--){const e=list[i];if(e.activity_date&&(!p||norm(e.actor)===p))out.push(e)}}
+  else{for(let i=start;i<end;i++){const e=list[i];if(e.activity_date&&(!p||norm(e.actor)===p))out.push(e)}}
+  return out;
+}
 const optionHtmlCache=new WeakMap();function replaceOptions(el,html){if(optionHtmlCache.get(el)!==html){el.innerHTML=html;optionHtmlCache.set(el,html)}}
 function options(id,values,placeholder){let s=$(id),old=s.value;replaceOptions(s,`<option value="">${escape(placeholder)}</option>`+values.map(v=>`<option value="${escape(v)}">${escape(v)}</option>`).join(''));s.value=values.includes(old)?old:''}
 function listFor(key){return data.options?.[key]||[]}
@@ -71,7 +179,7 @@ function setup(){
   $(fieldId('Status')).onchange=()=>enforcePending(false);
   $('quickStatus').onchange=()=>enforcePending(true);
   $('addAssignment').onclick=()=>addAssignment();$('toggleMetadata').onclick=()=>setLogMode(!logMode);
-  for(const id of ['effortFilter','effortStatus','effortModule','effortAssignee','effortPending','effortSort'])$(id).onchange=()=>{effortPage=0;draw()};$('effortSearch').oninput=debounce(()=>{effortPage=0;draw()});
+  for(const id of ['effortFilter','effortStatus','effortModule','effortAssignee','effortPending','effortSort'])$(id).onchange=()=>{effortPage=0;if(dashState)drawTicketEffort(dashState.rs,dashState.report,dashState.b,dashState.person);else draw()};$('effortSearch').oninput=debounce(()=>{effortPage=0;if(dashState)drawTicketEffort(dashState.rs,dashState.report,dashState.b,dashState.person);else draw()});
   try{$('actor').value=localStorage.getItem('trackerActor')||''}catch{}
   $('entryActor').value=$('actor').value;
   const syncActor=(source,target)=>{target.value=source.value;try{localStorage.setItem('trackerActor',source.value)}catch{}};
@@ -79,6 +187,8 @@ function setup(){
   $('entryActor').addEventListener('tracker-choice',()=>{$('entryActor').oninput()});$('actor').addEventListener('tracker-choice',()=>{$('actor').oninput()});$('hours').oninput=renderTicketEffort;
   $('actor').onchange=()=>{if($('perspective').value==='consultant'&&!$('person').value){let a=data.people.find(n=>norm(n)===norm($('actor').value));if(a)$('person').value=a;draw()}};
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+  window.addEventListener('scroll',()=>{$('appChrome')?.classList.toggle('is-scrolled',window.scrollY>4)},{passive:true});
+  setupDashboardControls();
   for(const id of ['perspective','person','period','month','from','to'])$(id).onchange=()=>{if(id==='perspective'&&$('perspective').value==='consultant'&&!$('person').value)$('person').value=data.people.find(n=>norm(n)===norm($('actor').value))||data.people[0]||'';effortPage=0;draw()};
   for(const id of ['recordPerson','recordStatus','recordPending','recordBasis','recordFrom','recordTo'])$(id).oninput=()=>{recordPage=0;drawRecords()};$('search').oninput=debounce(()=>{recordPage=0;drawRecords()});
   for(const id of ['historyFrom','historyTo','historyPerson'])$(id).oninput=()=>{historyPage=0;drawHistory()};$('historySearch').oninput=debounce(()=>{historyPage=0;drawHistory()});
@@ -335,37 +445,318 @@ async function save(e){
 }
 function bounds(){let p=$('period').value;if(p==='all')return ['', ''];if(p==='range')return [$('from').value,$('to').value];let m=$('month').value;if(!m)return ['', ''];let [y,n]=m.split('-').map(Number);let end=new Date(y,n,0).getDate();return [m+'-01',`${m}-${String(end).padStart(2,'0')}`]}
 function inRange(v,b){return !!v&&(!b[0]||v>=b[0])&&(!b[1]||v<=b[1])}function dateMatch(r,type,b){let d=r[type+' Date'],m=monthKey(r[type+' Month']);if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d)))return inRange(d,b);if(m){let [y,n]=m.split('-').map(Number),last=m+'-'+new Date(y,n,0).getDate();return (!b[0]||last>=b[0])&&(!b[1]||m+'-01'<=b[1])}return !b[0]&&!b[1]&&type==='Created'}
-function counts(rs,key){let c=Object.create(null);rs.forEach(r=>{let k=(typeof key==='function'?key(r):r[key])||'Not specified';c[k]=(c[k]||0)+1});return Object.entries(c).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))}function chart(id,items){let max=Math.max(1,...items.map(x=>x[1]));$(id).innerHTML=items.length?items.map(([k,n])=>`<div class="barrow"><span>${escape(k)}</span><div class="track"><div class="fill" style="width:${100*n/max}%"></div></div><strong>${n}</strong></div>`).join(''):'<p class="empty">No records for this selection.</p>'}function metric(label,n,sub,alert=false){return `<div class="metric ${alert?'alert':''}"><div class="label">${escape(label)}</div><strong>${escape(n)}</strong><small>${escape(sub)}</small></div>`}
 const formatHours=n=>Number(n.toFixed(2)).toLocaleString('en-US',{maximumFractionDigits:2});
-function hourChart(id,items){
-  let max=Math.max(1,...items.map(x=>x[1]));
-  $(id).innerHTML=items.length?items.map(([k,n])=>`<div class="barrow hours-row"><span>${escape(k)}</span><div class="track"><div class="fill" style="width:${100*n/max}%"></div></div><strong>${escape(formatHours(n))} h</strong></div>`).join(''):'<p class="empty">No effort hours recorded for this selection.</p>';
+const PALETTE=['#2463eb','#0d9488','#7c3aed','#d97706','#0284c7','#16a34a','#e11d48','#4f46e5','#ca8a04','#475569'];
+const MONTHS_SHORT=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+let dashState=null,dynCfg={dim:'consultant',metric:'hours',viz:'bars'},perfSort={col:8,dir:-1},wbMode='effort';
+
+function setupDashboardControls(){
+  $('quickPeriods').onclick=e=>{
+    const b=e.target.closest('[data-qperiod]');if(!b)return;
+    const k=b.dataset.qperiod,today=data.today||todayLocal(),ym=today.slice(0,7);
+    if(k==='this_month'){$('period').value='month';$('month').value=ym}
+    else if(k==='last_month'){let [y,m]=ym.split('-').map(Number);if(!--m){m=12;y--}$('period').value='month';$('month').value=`${y}-${String(m).padStart(2,'0')}`}
+    else if(k==='90d'){const d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-89);$('period').value='range';$('from').value=d.toISOString().slice(0,10);$('to').value=today}
+    else{$('period').value='all'}
+    effortPage=0;draw();
+  };
+  for(const [id,key] of [['dynDim','dim'],['dynMetric','metric'],['dynViz','viz']]){
+    $(id).onclick=e=>{const b=e.target.closest(`[data-${key}]`);if(!b||dynCfg[key]===b.dataset[key])return;const prevDim=dynCfg.dim;dynCfg[key]=b.dataset[key];if(key==='dim'){if(dynCfg.dim==='trend')dynCfg.viz='cols';else if(prevDim==='trend'&&dynCfg.viz==='cols')dynCfg.viz='bars'}renderDynamicChart()};
+  }
+  $('dynClearDrill').onclick=()=>{
+    $('effortFilter').value='all';$('effortModule').value='';$('effortStatus').value='';$('effortAssignee').value='';$('effortPending').value='';$('effortSearch').value='';
+    effortPage=0;$('dynClearDrill').classList.add('hidden');
+    if(dashState)drawTicketEffort(dashState.rs,dashState.report,dashState.b,dashState.person);
+  };
+  $('resetTeamView').onclick=()=>{ $('perspective').value='team';effortPage=0;draw() };
+  $('wbSwitch').onclick=e=>{const b=e.target.closest('[data-wb]');if(b)setWorkbench(b.dataset.wb)};
 }
+function setWorkbench(mode){
+  wbMode=mode==='attention'?'attention':'effort';
+  document.querySelectorAll('#wbSwitch [data-wb]').forEach(b=>b.classList.toggle('on',b.dataset.wb===wbMode));
+  $('effortPane').classList.toggle('hidden',wbMode!=='effort');
+  $('attentionPane').classList.toggle('hidden',wbMode!=='attention');
+  $('wbHint').textContent=wbMode==='attention'?'Oldest open & client-pending items needing follow-up':'One line per ticket · hours scoped to selected period';
+}
+function syncQuickPeriodPills(period,b){
+  const today=data.today||todayLocal(),ym=today.slice(0,7);
+  let [ly,lm]=ym.split('-').map(Number);if(!--lm){lm=12;ly--}const lastYm=`${ly}-${String(lm).padStart(2,'0')}`;
+  const d90=new Date(today+'T00:00:00Z');d90.setUTCDate(d90.getUTCDate()-89);const from90=d90.toISOString().slice(0,10);
+  const active=period==='all'?'all':period==='month'&&$('month').value===ym?'this_month':period==='month'&&$('month').value===lastYm?'last_month':period==='range'&&b[0]===from90&&b[1]===today?'90d':'';
+  document.querySelectorAll('#quickPeriods [data-qperiod]').forEach(btn=>btn.classList.toggle('on',btn.dataset.qperiod===active));
+}
+function drillWorkbench({wb='effort',filter='',mod='',status='',assignee='',side=''}={}){
+  if(filter)$('effortFilter').value=filter;
+  if(mod)$('effortModule').value=Array.from($('effortModule').options).find(o=>norm(o.value)===norm(mod))?.value||'';
+  if(status)$('effortStatus').value=Array.from($('effortStatus').options).find(o=>norm(o.value)===norm(status))?.value||'';
+  if(assignee)$('effortAssignee').value=Array.from($('effortAssignee').options).find(o=>norm(o.value)===norm(assignee))?.value||'';
+  if(side)$('effortPending').value=side;
+  effortPage=0;setWorkbench(wb);
+  const hasDrill=$('effortFilter').value!=='all'||$('effortModule').value||$('effortStatus').value||$('effortAssignee').value||$('effortPending').value;
+  $('dynClearDrill').classList.toggle('hidden',!hasDrill);
+  if(dashState&&wb==='effort')drawTicketEffort(dashState.rs,dashState.report,dashState.b,dashState.person);
+  try{$('dashWorkbench')?.scrollIntoView?.({behavior:'smooth',block:'nearest'})}catch{}
+}
+function initials(name){const parts=String(name||'?').trim().split(/\s+/).filter(Boolean);return (parts[0]?.[0]||'?').toUpperCase()+(parts.length>1?(parts.at(-1)[0]||'').toUpperCase():'')}
+
+function buildDynamicSeries(st){
+  const {rs,created,resolved,open,ev,report,b,person}=st,{dim,metric}=dynCfg;
+  const names=person?[person]:data.people;
+  if(dim==='trend'){
+    // Auto-bucket timeline: day (<=45d), week (<=180d), or month (>180d / all time)
+    let d0=b[0],d1=b[1];
+    if(!d0||!d1){
+      for(const e of ev){if(!d0||e.activity_date<d0)d0=e.activity_date;if(!d1||e.activity_date>d1)d1=e.activity_date}
+      for(const r of created){const d=r['Created Date'];if(/^\d{4}-\d{2}-\d{2}$/.test(d)){if(!d0||d<d0)d0=d;if(!d1||d>d1)d1=d}}
+    }
+    if(!d0||!d1)return {items:[],dual:false,unit:'',sub:'No dated records in this period'};
+    const today=data.today||todayLocal();if(d1>today&&$('period').value!=='month')d1=today;if(d0>d1)d0=d1;
+    const spanDays=Math.max(1,Math.round((Date.parse(d1)-Date.parse(d0))/86400000)+1);
+    const bucket=spanDays<=45?'day':spanDays<=180?'week':'month';
+    const keyOf=iso=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return '';if(bucket==='day')return iso;if(bucket==='month')return iso.slice(0,7);const d=new Date(iso+'T00:00:00Z'),k=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-k);return d.toISOString().slice(0,10)};
+    const labelOf=k=>bucket==='day'?`${k.slice(8,10)} ${MONTHS_SHORT[+k.slice(5,7)-1]}`:bucket==='week'?`Wk ${k.slice(8,10)} ${MONTHS_SHORT[+k.slice(5,7)-1]}`:`${MONTHS_SHORT[+k.slice(5,7)-1]} '${k.slice(2,4)}`;
+    const map=new Map();
+    const ensure=k=>{if(k&&!map.has(k))map.set(k,{key:k,label:labelOf(k),hours:0,worked:new Set(),created:0,resolved:0,open:0});return map.get(k)};
+    if(bucket==='day'){for(let d=new Date(d0+'T00:00:00Z');d.toISOString().slice(0,10)<=d1;d.setUTCDate(d.getUTCDate()+1))ensure(d.toISOString().slice(0,10))}
+    else if(bucket==='week'){for(let d=new Date(keyOf(d0)+'T00:00:00Z');d.toISOString().slice(0,10)<=d1;d.setUTCDate(d.getUTCDate()+7))ensure(d.toISOString().slice(0,10))}
+    else{for(let d=new Date(Date.UTC(+d0.slice(0,4),+d0.slice(5,7)-1,1));d.toISOString().slice(0,7)<=d1.slice(0,7);d.setUTCMonth(d.getUTCMonth()+1))ensure(d.toISOString().slice(0,7))}
+    for(const e of ev){const g=ensure(keyOf(e.activity_date));if(g){if(TrackerStore.validHours(e))g.hours+=e.hours;g.worked.add(e.entry_id)}}
+    for(const r of created){const g=ensure(keyOf(r['Created Date'])||(bucket==='month'?monthKey(r['Created Month']):''));if(g)g.created++}
+    for(const r of resolved){const g=ensure(keyOf(r['Resolved Date'])||(bucket==='month'?monthKey(r['Resolved Month']):''));if(g)g.resolved++}
+    for(const r of open){const g=ensure(keyOf(r['Created Date'])||(bucket==='month'?monthKey(r['Created Month']):''));if(g)g.open++}
+    const raw=[...map.values()].sort((a,c)=>a.key.localeCompare(c.key));
+    const dual=metric==='flow';
+    const items=raw.map(g=>({key:g.key,label:g.label,v:metric==='hours'?Number(g.hours.toFixed(2)):metric==='flow'?g.created:metric==='open'?g.open:g.worked.size,v2:dual?g.resolved:0}));
+    return {items,dual,isTrend:true,unit:metric==='hours'?'h':'',s1:dual?'Created':'',s2:dual?'Resolved':'',sub:`Grouped by ${bucket} (${items.length} ${bucket}${items.length===1?'':'s'})`};
+  }
+  if(dim==='consultant'){
+    const dual=metric==='flow',splitOpen=metric==='open';
+    const items=names.map(n=>{
+      const k=norm(n),t=st.tally.get(k)||[0,0,0,0,0],u=report.people.get(k);
+      return {key:n,label:n,drill:{type:'consultant',val:n},
+        v:metric==='hours'?Number((u?.hours||0).toFixed(2)):metric==='flow'?t[0]:metric==='open'?t[2]:(u?.tickets.size||0),
+        v2:dual?t[1]:splitOpen?t[4]:0};
+    }).filter(x=>x.v>0||x.v2>0||names.length<=12).sort((a,c)=>(c.v+c.v2)-(a.v+a.v2)||a.label.localeCompare(c.label));
+    return {items,dual,splitOpen,unit:metric==='hours'?'h':'',s1:dual?'Created':splitOpen?'Consultant / other':'',s2:dual?'Resolved':splitOpen?'Client waiting':'',sub:'Click any consultant to filter or inspect workload'};
+  }
+  if(dim==='module'||dim==='project'){
+    const map=new Map();
+    const ensure=name=>{const lbl=String(name||'').trim()||'Not specified',k=norm(lbl);if(!map.has(k))map.set(k,{key:lbl,label:lbl,hours:0,worked:new Set(),created:0,resolved:0,open:0,client:0});return map.get(k)};
+    const modsOf=(r,who)=>{if(dim==='project')return [r?.Project||'Not specified'];const own=who?TrackerStore.modulesFor(r,who):[];const all=own.length?own:TrackerStore.modulesFor(r,'');return all.length?all:['Not specified']};
+    for(const r of rs){
+      const isC=dateMatch(r,'Created',b),isR=dateMatch(r,'Resolved',b),isO=r.state==='Open';
+      if(!isC&&!isR&&!isO)continue;
+      for(const m of modsOf(r,person)){const g=ensure(m);if(isC)g.created++;if(isR)g.resolved++;if(isO){g.open++;if(r.pending_side==='Client')g.client++}}
+    }
+    for(const e of ev){
+      const r=rowById(e.entry_id),ms=r?modsOf(r,e.actor):['Not specified'],share=(TrackerStore.validHours(e)?e.hours:0)/ms.length;
+      for(const m of ms){const g=ensure(m);g.hours+=share;g.worked.add(e.entry_id)}
+    }
+    const dual=metric==='flow',splitOpen=metric==='open';
+    const items=[...map.values()].map(g=>({key:g.label,label:g.label,drill:dim==='module'&&g.label!=='Not specified'?{type:'module',val:g.label}:null,
+      v:metric==='hours'?Number(g.hours.toFixed(2)):metric==='flow'?g.created:metric==='open'?g.open:g.worked.size,
+      v2:dual?g.resolved:splitOpen?g.client:0})).filter(x=>x.v>0||x.v2>0).sort((a,c)=>(c.v+(dual?c.v2:0))-(a.v+(dual?a.v2:0))||a.label.localeCompare(c.label)).slice(0,14);
+    return {items,dual,splitOpen,unit:metric==='hours'?'h':'',s1:dual?'Created':'',s2:dual?'Resolved':splitOpen?'Client waiting':'',sub:dim==='module'?'Click a module to filter the ticket table below':'Project-level breakdown for selected scope'};
+  }
+  // workflow: status or pending side
+  const map=new Map();
+  const ensure=name=>{const lbl=String(name||'').trim()||'(Not recorded)',k=norm(lbl);if(!map.has(k))map.set(k,{key:lbl,label:lbl,hours:0,worked:new Set(),created:0,resolved:0,open:0});return map.get(k)};
+  for(const r of rs){const g=ensure(r.Status);if(dateMatch(r,'Created',b))g.created++;if(dateMatch(r,'Resolved',b))g.resolved++;if(r.state==='Open')g.open++}
+  for(const e of ev){const r=rowById(e.entry_id),g=ensure(r?.Status||e.status);if(TrackerStore.validHours(e))g.hours+=e.hours;g.worked.add(e.entry_id)}
+  const dual=metric==='flow';
+  const items=[...map.values()].map(g=>({key:g.label,label:g.label,drill:{type:'status',val:g.label},
+    v:metric==='hours'?Number(g.hours.toFixed(2)):metric==='flow'?g.created:metric==='open'?g.open:g.worked.size,v2:dual?g.resolved:0})).filter(x=>x.v>0||x.v2>0).sort((a,c)=>(c.v+c.v2)-(a.v+a.v2));
+  return {items,dual,unit:metric==='hours'?'h':'',s1:dual?'Created':'',s2:dual?'Resolved':'',sub:'Click any status to filter tickets below'};
+}
+
+function renderDynamicChart(){
+  if(!dashState)return;
+  const ser=buildDynamicSeries(dashState);
+  let viz=dynCfg.viz;
+  // Trend defaults naturally to vertical columns; dual-series cannot be a single donut.
+  const donutAllowed=!ser.dual&&!ser.isTrend;
+  if(viz==='donut'&&!donutAllowed)viz='cols';
+  document.querySelectorAll('#dynDim [data-dim]').forEach(b=>b.classList.toggle('on',b.dataset.dim===dynCfg.dim));
+  document.querySelectorAll('#dynMetric [data-metric]').forEach(b=>b.classList.toggle('on',b.dataset.metric===dynCfg.metric));
+  document.querySelectorAll('#dynViz [data-viz]').forEach(b=>{if(b.dataset.viz==='donut')b.disabled=!donutAllowed;b.classList.toggle('on',b.dataset.viz===viz)});
+  const dimTitles={consultant:'Consultant performance & workload',trend:'Timeline velocity & effort trend',module:'SAP module workload breakdown',project:'Project distribution',workflow:'Workflow status breakdown'};
+  $('dynTitle').textContent=dimTitles[dynCfg.dim]||'Team analytics';
+  $('dynSub').textContent=ser.sub;
+  const stage=$('dynStage'),items=ser.items,fmtV=v=>ser.unit==='h'?formatHours(v)+' h':String(v);
+  if(!items.length||items.every(x=>!x.v&&!x.v2)){stage.innerHTML='<p class="empty">No matching activity or tickets for this view and period.</p>';$('dynSummary').textContent='0 items in scope';return}
+  const total=items.reduce((n,x)=>n+x.v,0),total2=items.reduce((n,x)=>n+(x.v2||0),0);
+  $('dynSummary').innerHTML=ser.dual?`<span class="Swatch" style="background:#2463eb"></span>${escape(ser.s1)}: <strong>${fmtV(total)}</strong> &nbsp;·&nbsp; <span class="Swatch" style="background:#16a34a"></span>${escape(ser.s2)}: <strong>${fmtV(total2)}</strong>`:ser.splitOpen?`<span class="Swatch" style="background:#2463eb"></span>Consultant / active: <strong>${total-total2}</strong> &nbsp;·&nbsp; <span class="Swatch" style="background:#d97706"></span>Client waiting: <strong>${total2}</strong>`:`Total across ${items.length} ${items.length===1?'group':'groups'}: <strong>${fmtV(total)}</strong>`;
+
+  if(viz==='bars'){
+    const list=ser.isTrend?items.slice(-14):items.slice(0,12);
+    const max=Math.max(1,...list.map(x=>ser.dual?Math.max(x.v,x.v2):x.v));
+    stage.innerHTML=`<div>${list.map((x,i)=>{
+      const pct=total>0&&!ser.dual?Math.round(100*x.v/total)+'%':'';
+      const bar=ser.dual?`<div class="dyn-tracks"><div class="dyn-track"><i style="width:${100*x.v/max}%;background:#2463eb;border-radius:999px"></i></div><div class="dyn-track"><i style="width:${100*x.v2/max}%;background:#16a34a;border-radius:999px"></i></div></div>`
+        :ser.splitOpen?`<div class="dyn-track"><i style="width:${100*Math.max(0,x.v-x.v2)/max}%;background:#2463eb"></i><i style="width:${100*x.v2/max}%;background:#f59e0b"></i></div>`
+        :`<div class="dyn-track"><i style="width:${100*x.v/max}%;background:${dynCfg.metric==='hours'?'#0d9488':PALETTE[i%PALETTE.length]};border-radius:999px"></i></div>`;
+      const val=ser.dual?`${x.v} / <span style="color:#15803d">${x.v2}</span>`:ser.splitOpen?`${x.v}<small>(${x.v2} client)</small>`:`${escape(fmtV(x.v))}${pct?`<small>${pct}</small>`:''}`;
+      return `<div class="dyn-row" data-didx="${i}" title="${escape(x.label)}: ${escape(fmtV(x.v))}${ser.dual?' · '+ser.s2+': '+fmtV(x.v2):''}"><span class="dyn-lbl">${escape(x.label)}</span>${bar}<span class="dyn-val">${val}</span></div>`;
+    }).join('')}</div>`;
+    bindChartDrill(stage,list);return;
+  }
+  if(viz==='cols'){
+    const list=items.slice(ser.isTrend?-31:0,ser.isTrend?undefined:16),n=list.length;
+    const W=640,H=220,padL=42,padR=14,padT=16,padB=44,plotW=W-padL-padR,plotH=H-padT-padB;
+    const rawMax=Math.max(1,...list.map(x=>ser.dual?Math.max(x.v,x.v2):x.v)),niceMax=rawMax<=5?5:Math.ceil(rawMax/4)*4;
+    const step=plotW/Math.max(1,n),bw=Math.max(5,Math.min(34,step*(ser.dual?.36:.58)));
+    const yOf=v=>padT+plotH-(v/niceMax)*plotH;
+    const grids=[0,.25,.5,.75,1].map(f=>{const y=padT+plotH*(1-f),val=Number((niceMax*f).toFixed(1));return `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#e8eef6" stroke-width="1"/><text x="${padL-6}" y="${y+3.5}" text-anchor="end" font-size="10" fill="#64748b">${val}${ser.unit==='h'&&f===1?'h':''}</text>`}).join('');
+    const avg=n>1&&!ser.dual?total/n:0,avgY=avg>0?yOf(avg):0;
+    const skip=Math.ceil(n/12);
+    let pts=[];
+    const bars=list.map((x,i)=>{
+      const cx=padL+step*i+step/2,y1=yOf(x.v),h1=Math.max(x.v>0?2:0,padT+plotH-y1);
+      pts.push(`${cx.toFixed(1)},${y1.toFixed(1)}`);
+      const lbl=i%skip===0||i===n-1?`<text x="${cx}" y="${H-padB+15}" text-anchor="middle" font-size="10" fill="#475569">${escape(x.label.length>11?x.label.slice(0,10)+'…':x.label)}</text>`:'';
+      if(ser.dual){
+        const y2=yOf(x.v2),h2=Math.max(x.v2>0?2:0,padT+plotH-y2);
+        return `<g class="bar-hit" data-didx="${i}"><title>${escape(x.label)} — ${ser.s1}: ${fmtV(x.v)}, ${ser.s2}: ${fmtV(x.v2)}</title><rect x="${cx-bw-1}" y="${y1}" width="${bw}" height="${h1}" rx="3" fill="#2463eb"/><rect x="${cx+1}" y="${y2}" width="${bw}" height="${h2}" rx="3" fill="#16a34a"/>${lbl}</g>`;
+      }
+      const color=dynCfg.metric==='hours'?'#0d9488':'#2463eb';
+      return `<g class="bar-hit" data-didx="${i}"><title>${escape(x.label)}: ${fmtV(x.v)}</title><rect x="${cx-bw/2}" y="${y1}" width="${bw}" height="${h1}" rx="3.5" fill="${color}"/>${n<=14&&x.v>0?`<text x="${cx}" y="${Math.max(11,y1-4)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1e3a5f">${escape(ser.unit==='h'?Number(x.v.toFixed(1)):x.v)}</text>`:''}${lbl}</g>`;
+    }).join('');
+    const trendLine=ser.isTrend&&!ser.dual&&pts.length>1?`<polyline fill="none" stroke="#0f2744" stroke-opacity=".35" stroke-width="1.75" points="${pts.join(' ')}"/>`:'';
+    const avgLine=avg>0?`<line x1="${padL}" y1="${avgY}" x2="${W-padR}" y2="${avgY}" stroke="#94a3b8" stroke-dasharray="3 3" stroke-width="1"/>`:'';
+    stage.innerHTML=`<svg class="svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escape($('dynTitle').textContent)}">${grids}${avgLine}${bars}${trendLine}</svg>`;
+    bindChartDrill(stage,list);return;
+  }
+  // Donut chart
+  const positive=items.filter(x=>x.v>0);
+  const top=positive.slice(0,8);if(positive.length>8)top.push({key:'Other',label:`Other (${positive.length-8})`,v:Number(positive.slice(8).reduce((s,x)=>s+x.v,0).toFixed(2))});
+  const sum=top.reduce((s,x)=>s+x.v,0)||1,R=62,C=2*Math.PI*R;let acc=0;
+  const arcs=top.map((x,i)=>{const frac=x.v/sum,len=frac*C,off=-acc*C;acc+=frac;return `<circle class="bar-hit" data-didx="${i}" cx="82" cy="82" r="${R}" fill="none" stroke="${PALETTE[i%PALETTE.length]}" stroke-width="22" stroke-dasharray="${Math.max(0,len-1.5)} ${C}" stroke-dashoffset="${off}" transform="rotate(-90 82 82)"><title>${escape(x.label)}: ${fmtV(x.v)} (${Math.round(frac*100)}%)</title></circle>`}).join('');
+  stage.innerHTML=`<div class="donut-wrap"><svg width="164" height="164" viewBox="0 0 164 164" role="img" aria-label="Distribution chart"><circle cx="82" cy="82" r="${R}" fill="none" stroke="#edf2f8" stroke-width="22"/>${arcs}<text x="82" y="79" text-anchor="middle" font-size="18" font-weight="800" fill="#0f243d">${escape(ser.unit==='h'?formatHours(total):String(total))}</text><text x="82" y="96" text-anchor="middle" font-size="10.5" fill="#64748b">${ser.unit==='h'?'total hours':'total'}</text></svg><div class="donut-leg">${top.map((x,i)=>`<div class="donut-item" data-didx="${i}"><span><i class="Swatch" style="background:${PALETTE[i%PALETTE.length]}"></i><strong>${escape(x.label)}</strong></span><span><strong>${escape(fmtV(x.v))}</strong> <small class="muted">(${Math.round(100*x.v/sum)}%)</small></span></div>`).join('')}</div></div>`;
+  bindChartDrill(stage,top);
+}
+function bindChartDrill(container,list){
+  container.querySelectorAll('[data-didx]').forEach(el=>el.onclick=()=>{
+    const item=list[Number(el.dataset.didx)];if(!item?.drill)return;
+    if(item.drill.type==='consultant')drillWorkbench({wb:'effort',assignee:item.drill.val});
+    else if(item.drill.type==='module')drillWorkbench({wb:'effort',mod:item.drill.val});
+    else if(item.drill.type==='status')drillWorkbench({wb:'effort',status:item.drill.val});
+  });
+}
+
+function renderScorecard(){
+  if(!dashState)return;
+  const {names,tally,report,person}=dashState;
+  $('resetTeamView').classList.toggle('hidden',$('perspective').value!=='consultant');
+  const rows=names.map(n=>{
+    const c=tally.get(norm(n))||[0,0,0,0,0],u=report.people.get(norm(n));
+    return {name:n,created:c[0],resolved:c[1],open:c[2],unknown:c[3],client:c[4],worked:u?.tickets.size||0,updates:u?.updates||0,hours:u?.hours||0,logged:u?.logged||0};
+  });
+  const keys=['name','created','resolved','open','client','unknown','worked','updates','hours'],sk=keys[perfSort.col]||'hours';
+  rows.sort((a,b)=>sk==='name'?perfSort.dir*a.name.localeCompare(b.name):perfSort.dir*((a[sk]||0)-(b[sk]||0))||a.name.localeCompare(b.name));
+  const maxH=Math.max(1,...rows.map(r=>r.hours)),maxO=Math.max(1,...rows.map(r=>r.open));
+  const heads=[['Consultant',0],['Assigned created',1],['Assigned resolved',2],['Open now',3],['Client wait',4],['Status missing',5],['Worked on',6],['Updates',7],['Hours logged',8]];
+  const tot=rows.reduce((t,r)=>({c:t.c+r.created,r:t.r+r.resolved,o:t.o+r.open,cl:t.cl+r.client,u:t.u+r.unknown,w:t.w+r.worked,up:t.up+r.updates,h:t.h+r.hours}),{c:0,r:0,o:0,cl:0,u:0,w:0,up:0,h:0});
+  $('performance').innerHTML=rows.length?`<table class="perf-table"><thead><tr>${heads.map(([lbl,i])=>`<th data-psort="${i}">${escape(lbl)}${perfSort.col===i?(perfSort.dir<0?' ↓':' ↑'):''}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><td><button type="button" class="secondary" data-pfocus="${escape(r.name)}" style="padding:3px 9px 3px 4px;background:transparent;border-color:transparent;font-weight:700;color:#14325c"><span class="avatar">${escape(initials(r.name))}</span>${escape(r.name)}</button></td><td>${r.created}</td><td>${r.resolved?`<span class="pill done">${r.resolved}</span>`:'0'}</td><td><div class="cell-bar"><strong>${r.open}</strong>${r.open?`<i style="width:${Math.round(44*r.open/maxO)}px;background:#2463eb"></i>`:''}</div></td><td>${r.client?`<span class="pill client">${r.client}</span>`:'0'}</td><td>${r.unknown?`<span class="pill unknown">${r.unknown}</span>`:'<span class="muted">0</span>'}</td><td>${r.worked}</td><td>${r.updates}</td><td>${r.logged?`<div class="cell-bar"><strong>${escape(formatHours(r.hours))} h</strong><i style="width:${Math.round(54*r.hours/maxH)}px"></i></div>`:'<span class="muted">—</span>'}</td></tr>`).join('')}${rows.length>1?`<tr class="perf-tot"><td>Team sum (${rows.length} consultants)</td><td>${tot.c}</td><td>${tot.r}</td><td>${tot.o}</td><td>${tot.cl}</td><td>${tot.u}</td><td>${report.tickets.size} unique</td><td>${ dashState.ev.length }</td><td>${report.logged?escape(formatHours(report.hours))+' h':'—'}</td></tr>`:''}</tbody></table>`:'<p class="empty">No consultant records found.</p>';
+  $('performance').querySelectorAll('[data-psort]').forEach(th=>th.onclick=()=>{const c=Number(th.dataset.psort);if(perfSort.col===c)perfSort.dir*=-1;else{perfSort.col=c;perfSort.dir=c===0?1:-1}renderScorecard()});
+  $('performance').querySelectorAll('[data-pfocus]').forEach(btn=>btn.onclick=()=>{
+    const who=btn.dataset.pfocus;
+    if($('perspective').value==='consultant'&&norm($('person').value)===norm(who)){$('perspective').value='team'}
+    else{$('perspective').value='consultant';$('person').value=who}
+    effortPage=0;draw();
+  });
+}
+
 function draw(){
   let p=$('perspective').value,person=p==='consultant'?$('person').value:'',period=$('period').value;
   if(p==='consultant'&&!person&&data.people.length){$('person').value=data.people[0];person=$('person').value}
   $('personField').classList.toggle('hidden',p==='team');$('monthField').classList.toggle('hidden',period!=='month');$('fromField').classList.toggle('hidden',period!=='range');$('toField').classList.toggle('hidden',period!=='range');
   let b=bounds(),valid=!(b[0]&&b[1]&&b[0]>b[1]);
   $('rangeWarning').classList.toggle('hidden',valid);$('rangeWarning').textContent='Choose a start date no later than the end date.';if(!valid)return;
-  let rs=data.rows.filter(r=>assigned(r,person)),created=rs.filter(r=>dateMatch(r,'Created',b)),resolved=rs.filter(r=>dateMatch(r,'Resolved',b)),
-  ev=data.events.filter(e=>inRange(e.activity_date,b)&&(!person||norm(e.actor)===norm(person))),open=rs.filter(r=>r.state==='Open'),unknown=rs.filter(r=>r.state==='Unknown'),
-  report=TrackerStore.effortReport(ev),closedUndated=rs.filter(r=>r.state==='Done'&&!r['Resolved Date']&&!r['Resolved Month']).length;
+  syncQuickPeriodPills(period,b);
+  // Single-pass ticket classification for O(N) performance on 1L+ workbooks.
+  const rs=[],created=[],resolved=[],open=[],unknown=[];
+  let clientOpen=0,consultantOpen=0,otherOpen=0,closedUndated=0,maxClientAge=0,inc=0,req=0,cr=0;
+  for(const r of data.rows){
+    if(!assigned(r,person))continue;
+    rs.push(r);
+    if(dateMatch(r,'Created',b)){created.push(r);const t=norm(r.Type);if(t==='incident')inc++;else if(t==='request')req++;else if(t.includes('change'))cr++}
+    if(dateMatch(r,'Resolved',b))resolved.push(r);
+    if(r.state==='Open'){
+      open.push(r);
+      if(r.pending_side==='Client'){clientOpen++;const ag=Number(r.client_age_days)||0;if(ag>maxClientAge)maxClientAge=ag}
+      else if(r.pending_side==='Consultant')consultantOpen++;
+      else otherOpen++;
+    }else if(r.state==='Unknown')unknown.push(r);
+    else if(r.state==='Done'&&!r['Resolved Date']&&!r['Resolved Month'])closedUndated++;
+  }
+  const ev=eventsInRange(b,person,false),report=TrackerStore.effortReport(ev);
+  $('dashTitle').textContent=person?`${person} · Consultant delivery view`:'Executive delivery dashboard';
   $('scopeLabel').textContent=(person?person:'All consultants')+' · '+(period==='all'?'All time':(b[0]||'Any start')+' to '+(b[1]||'Any end'));
-  $('metrics').innerHTML=metric('Created in period',created.length,'Unique tickets')+metric('Resolved in period',resolved.length,closedUndated+' completed without resolution date')+metric('Logged effort',report.logged?formatHours(report.hours)+' h':'—',report.logged?report.logged+' updates with hours':'No hours recorded')+metric('Worked on',report.tickets.size,'Unique tickets with daily updates')+metric('Daily updates',ev.length,ev.length-report.logged+' updates without hours')+metric('Current open backlog',open.length,'All dates; known open status')+metric('Client pending',open.filter(r=>r.pending_side==='Client').length,'Current open items')+metric('Consultant pending',open.filter(r=>r.pending_side==='Consultant').length,'Current open items')+metric('Status not recorded',unknown.length,'All dates; verify separately',true);
-  chart('pendingChart',counts(open,'pending_side'));chart('statusChart',counts(created,r=>String(r.Status||'Not specified').trim()));
-  let moduleCounts=new Map();for(const r of created){let ms=TrackerStore.modulesFor(r,person);for(const m of ms.length?ms:['Not specified']){let k=norm(m),v=moduleCounts.get(k)||[m,0];v[1]++;moduleCounts.set(k,v)}}
-  chart('moduleChart',[...moduleCounts.values()].sort((a,b)=>b[1]-a[1]));
-  chart('dailyChart',counts(ev,'activity_date').sort((a,b)=>a[0].localeCompare(b[0])));
-  hourChart('effortChart',[...report.people.values()].filter(x=>x.logged).sort((a,b)=>b.hours-a.hours).map(x=>[x.name,x.hours]));
-  let names=person?[person]:data.people;
-  hourChart('ticketHoursChart',[...report.tickets.values()].filter(t=>t.logged).sort((a,b)=>b.hours-a.hours).slice(0,10).map(t=>[rowById(t.id)?.['Ticket Number']||t.id,t.hours]));
-  // One pass over tickets instead of one full scan per consultant.
-  const tally=new Map(names.map(n=>[norm(n),[0,0,0,0]]));
-  for(const r of data.rows){const seen=new Set();for(const pp of r.assignments||TrackerStore.legacyPairs(r)){const k=norm(pp.person);if(!k||seen.has(k)||!tally.has(k))continue;seen.add(k);const c=tally.get(k);if(dateMatch(r,'Created',b))c[0]++;if(dateMatch(r,'Resolved',b))c[1]++;if(r.state==='Open')c[2]++;else if(r.state==='Unknown')c[3]++}}
-  let pr=names.map(n=>{let c=tally.get(norm(n)),u=report.people.get(norm(n));return [n,c[0],c[1],c[2],c[3],u?.tickets.size||0,u?.updates||0,u?.logged?formatHours(u.hours):'—']});
-  $('performance').innerHTML=table(['Consultant','Assigned created','Assigned resolved','Open now','Unknown now','Worked on','Updates','Hours'],pr);
+
+  // 5 high-signal executive KPI cards
+  const rate=created.length?Math.round(100*resolved.length/created.length):null;
+  const net=resolved.length-created.length;
+  const typeSub=created.length?[inc&&`${inc} Incident`,req&&`${req} Request`,cr&&`${cr} CR`].filter(Boolean).join(' · ')||'Unique tickets in period':'No new tickets in period';
+  const resBadge=rate!==null?`<span class="metric-badge ${rate>=90?'good':rate<60?'warn':''}">${rate}% of inflow</span>`:resolved.length?`<span class="metric-badge good">+${resolved.length} closed</span>`:'';
+  const resSub=closedUndated?`${closedUndated} completed without date`:(net>=0&& (created.length||resolved.length)?`Net queue ${net===0?'steady':'-'+net}`:`Net +${Math.abs(net)} added to backlog`);
+  const avgH=report.tickets.size&&report.hours?` · ${formatHours(report.hours/report.tickets.size)} h/ticket`:'';
+  const oTot=Math.max(1,open.length);
+  const segBar=open.length?`<div class="mini-seg" title="Consultant: ${consultantOpen} · Client: ${clientOpen} · Other: ${otherOpen}"><i style="width:${100*consultantOpen/oTot}%;background:#2463eb"></i><i style="width:${100*clientOpen/oTot}%;background:#f59e0b"></i><i style="width:${100*otherOpen/oTot}%;background:#94a3b8"></i></div>`:'';
+  $('metrics').innerHTML=
+    `<div class="metric" data-drill="created"><div class="metric-top"><span class="label">Created in period</span><span class="metric-badge">Inflow</span></div><strong>${created.length}</strong><small>${escape(typeSub)}</small></div>`+
+    `<div class="metric m-emerald" data-drill="resolved"><div class="metric-top"><span class="label">Resolved in period</span>${resBadge}</div><strong>${resolved.length}</strong><small>${escape(resSub)}</small></div>`+
+    `<div class="metric m-teal" data-drill="logged"><div class="metric-top"><span class="label">Logged effort</span><span class="metric-badge" style="background:#e6f7f5;color:#0f766e">${report.tickets.size} worked</span></div><strong>${report.logged?escape(formatHours(report.hours))+' h':'0 h'}</strong><small>${escape((report.logged?report.logged+' updates with hours':'No hours logged')+avgH)}</small></div>`+
+    `<div class="metric m-navy" data-drill="open"><div class="metric-top"><span class="label">Current open backlog</span>${unknown.length?`<span class="metric-badge warn">${unknown.length} unstated</span>`:'<span class="metric-badge" style="background:#f1f5f9;color:#334155">Live</span>'}</div><strong>${open.length}</strong><div><small>${consultantOpen} team · ${clientOpen} client${otherOpen?` · ${otherOpen} review`:''}</small>${segBar}</div></div>`+
+    `<div class="metric ${unknown.length||maxClientAge>=14?'alert':'m-amber'}" data-drill="attention"><div class="metric-top"><span class="label">Action vs client wait</span>${maxClientAge>0?`<span class="metric-badge ${maxClientAge>=14?'warn':''}">Oldest ${maxClientAge}d</span>`:''}</div><strong>${consultantOpen} <span style="font-size:16px;font-weight:600;color:#64748b">/ ${clientOpen}</span></strong><small>Team pending / Client pending${unknown.length?` · ${unknown.length} missing status`:''}</small></div>`;
+  $('metrics').querySelectorAll('[data-drill]').forEach(card=>card.onclick=()=>{
+    const k=card.dataset.drill;
+    if(k==='attention')drillWorkbench({wb:'attention'});
+    else drillWorkbench({wb:'effort',filter:k});
+  });
+
+  // Queue health strip + Top 6 highest-effort tickets
+  const hTot=open.length+unknown.length;
+  $('healthTotal').textContent=`${open.length} open`+(unknown.length?` · ${unknown.length} missing status`:'');
+  const hDen=Math.max(1,hTot);
+  $('healthBar').innerHTML=hTot?`<i style="width:${100*consultantOpen/hDen}%;background:#2463eb" title="Consultant pending: ${consultantOpen}"></i><i style="width:${100*clientOpen/hDen}%;background:#f59e0b" title="Client pending: ${clientOpen}"></i><i style="width:${100*otherOpen/hDen}%;background:#64748b" title="Other / not specified: ${otherOpen}"></i><i style="width:${100*unknown.length/hDen}%;background:#eab308" title="Status missing: ${unknown.length}"></i>`:'';
+  $('healthLegend').innerHTML=
+    `<div data-hside="Consultant"><span><i class="Swatch" style="background:#2463eb"></i>Consultant</span><strong>${consultantOpen}</strong></div>`+
+    `<div data-hside="Client"><span><i class="Swatch" style="background:#f59e0b"></i>Client wait</span><strong>${clientOpen}</strong></div>`+
+    `<div data-hside="Not specified"><span><i class="Swatch" style="background:#64748b"></i>Unspecified</span><strong>${otherOpen}</strong></div>`+
+    `<div data-hstatus="(Not recorded)"><span><i class="Swatch" style="background:#eab308"></i>No status</span><strong>${unknown.length}</strong></div>`;
+  $('healthLegend').querySelectorAll('[data-hside]').forEach(el=>el.onclick=()=>drillWorkbench({wb:'effort',filter:'open',side:el.dataset.hside}));
+  $('healthLegend').querySelectorAll('[data-hstatus]').forEach(el=>el.onclick=()=>drillWorkbench({wb:'effort',filter:'all',status:el.dataset.hstatus}));
+
+  const topTickets=[...report.tickets.values()].filter(t=>t.logged).sort((a,c)=>c.hours-a.hours).slice(0,6);
+  $('topEffortMeta').textContent=topTickets.length?`Top ${topTickets.length} of ${report.tickets.size}`:'';
+  $('ticketHoursChart').innerHTML=topTickets.length?topTickets.map(t=>{
+    const r=rowById(t.id),ref=r?.['Ticket Number']||t.id,desc=r?.['Ticket Description']||'Ticket not in Tracker',mods=r?TrackerStore.modulesFor(r,person).join('/'):'';
+    return `<div class="top-tkt-row"><div class="top-tkt-main"><div><strong>${escape(ref)}</strong> ${mods?`<span class="pill" style="padding:1px 6px;font-size:10px;margin-left:4px">${escape(mods)}</span>`:''}</div><div class="top-tkt-desc">${escape(desc)}</div></div><strong style="color:#0f766e;white-space:nowrap">${escape(formatHours(t.hours))} h</strong>${r?`<button type="button" class="secondary" data-edit="${escape(t.id)}" style="padding:4px 9px;font-size:11.5px">Open</button>`:''}</div>`;
+  }).join(''):'<p class="empty" style="padding:10px 0">No effort hours logged in this period.</p>';
+  bindEdit('ticketHoursChart');
+
+  // Single-pass consultant tally [created, resolved, open, unknown, clientOpen]
+  const names=person?[person]:data.people;
+  const tally=new Map(names.map(n=>[norm(n),[0,0,0,0,0]]));
+  for(const r of data.rows){
+    const isC=dateMatch(r,'Created',b),isR=dateMatch(r,'Resolved',b),isO=r.state==='Open',isU=r.state==='Unknown',isCl=isO&&r.pending_side==='Client';
+    if(!isC&&!isR&&!isO&&!isU)continue;
+    const seen=new Set();
+    for(const pp of r.assignments||TrackerStore.legacyPairs(r)){
+      const k=norm(pp.person);if(!k||seen.has(k)||!tally.has(k))continue;seen.add(k);
+      const c=tally.get(k);if(isC)c[0]++;if(isR)c[1]++;if(isO)c[2]++;if(isU)c[3]++;if(isCl)c[4]++;
+    }
+  }
+  dashState={rs,created,resolved,open,unknown,ev,report,b,person,names,tally};
+  renderDynamicChart();
+  renderScorecard();
   drawTicketEffort(rs,report,b,person);
-  let sorted=[...open].sort((a,b)=>(Number(b.client_age_days)||0)-(Number(a.client_age_days)||0));const ATTN=50;$('attention').innerHTML=(sorted.length>ATTN?`<p class="muted">Showing the ${ATTN} oldest of ${sorted.length} open items. Use Tickets &amp; activities to filter the rest.</p>`:'')+recordTable(sorted.slice(0,ATTN),['Ticket Number','Ticket Description','assignments','Status','Pending With','client_age_days']);bindEdit('attention');
+  let sorted=[...open].sort((a,c)=>(Number(c.client_age_days)||0)-(Number(a.client_age_days)||0));
+  const ATTN=50;
+  $('attnBadge').textContent=String(open.length);
+  $('attention').innerHTML=(sorted.length>ATTN?`<p class="muted" style="padding:8px 10px 0">Showing the ${ATTN} oldest of ${sorted.length} open items. Use Tickets &amp; activities to filter the rest.</p>`:'')+recordTable(sorted.slice(0,ATTN),['Ticket Number','Ticket Description','assignments','Status','Pending With','client_age_days']);
+  bindEdit('attention');
+  setWorkbench(wbMode);
 }
 function pager(id,total,page,onChange){
   const pages=Math.max(1,Math.ceil(total/pageSize)),current=Math.min(page,pages-1);
@@ -394,8 +785,9 @@ function drawTicketEffort(rs,report,b,person){
     if(sort==='ticket')return String(a[1]?.['Ticket Number']||a[0]).localeCompare(String(b[1]?.['Ticket Number']||b[0]));
     return hb-ha||a[0].localeCompare(b[0]);
   });
+  $('effBadge').textContent=String(items.length);
   $('effortScope').textContent=person?'One line per assigned or worked-on ticket. Hours shown are only '+person+'’s own logged effort in this period.':'One line per client ticket. Filter the list by status, module, consultant, pending side or search; hours count each activity log once.';
-  effortPage=pager('effortPager',items.length,effortPage,n=>{effortPage=n;draw()});
+  effortPage=pager('effortPager',items.length,effortPage,n=>{effortPage=n;drawTicketEffort(rs,report,b,person)});
   $('ticketEffort').innerHTML=items.length?`<table class="effort-ticket"><thead><tr><th>Ticket number</th><th>Ticket description</th><th>Module &amp; consultant assignments</th><th>Status</th><th>Updates</th><th>${person?'Selected effort':'Total effort'}</th><th>Effort by consultant</th><th>Action</th></tr></thead><tbody>${items.slice(effortPage*pageSize,(effortPage+1)*pageSize).map(([id,r])=>{
     let t=report.tickets.get(id),people=t?[...t.people.values()]:[];
     if(!person&&r){for(const a of r.assignments||TrackerStore.legacyPairs(r)){if(a.person&&!people.some(x=>norm(x.name)===norm(a.person)))people.push({name:a.person,hours:0,logged:0,updates:0})}}
@@ -404,12 +796,12 @@ function drawTicketEffort(rs,report,b,person){
   }).join('')}</tbody></table>`:'<p class="empty">No matching tickets for this selection.</p>';
   bindEdit('ticketEffort');
 }
-function table(cols,rows){return rows.length?`<table><thead><tr>${cols.map(v=>`<th>${escape(v)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(v=>`<td>${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'<p class="empty">No matching records.</p>'}function recordTable(rs,cols){return rs.length?`<table><thead><tr>${cols.map(x=>`<th>${escape(x==='client_age_days'?'Client ageing (days)':x==='pending_side'?'Pending side':x==='assignments'?'Module & consultant assignments':x)}</th>`).join('')}<th>Action</th></tr></thead><tbody>${rs.map(r=>`<tr>${cols.map(k=>`<td class="${['Brief Description','Ticket Description'].includes(k)?'desc':''}"> ${k==='assignments'?assignmentHtml(r):k==='Ticket Number'?`<span class="ticket-ref">${escape(r[k]||'Not recorded')}</span>`:k==='Status'?`<span class="pill ${r.state==='Done'?'done':r.state==='Unknown'?'unknown':''}">${escape(String(r[k]||'Not recorded').trim())}</span>`:k==='Pending With'?`<span class="pill ${r.pending_side==='Client'?'client':r.pending_side==='Consultant'?'consultant':''}">${escape(r[k]||'Not specified')}</span>`:escape(r[k]??'')}</td>`).join('')}<td><div class="toolbar"><button data-edit="${escape(r['Entry ID'])}">Log work</button><button type="button" class="secondary manage-action" data-manage="${escape(r['Entry ID'])}">Remove / merge</button></div></td></tr>`).join('')}</tbody></table>`:'<p class="empty">No matching records.</p>'}function bindEdit(id){$(id).querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.edit));$(id).querySelectorAll('[data-manage]').forEach(b=>b.onclick=()=>openManage(b.dataset.manage))}
+function table(cols,rows){return rows.length?`<table><thead><tr>${cols.map(v=>`<th>${escape(v)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(v=>`<td>${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'<p class="empty">No matching records.</p>'}function recordTable(rs,cols){return rs.length?`<table><thead><tr>${cols.map(x=>`<th>${escape(x==='client_age_days'?'Client ageing (days)':x==='pending_side'?'Pending side':x==='assignments'?'Module & consultant assignments':x)}</th>`).join('')}<th>Action</th></tr></thead><tbody>${rs.map(r=>`<tr>${cols.map(k=>`<td class="${['Brief Description','Ticket Description'].includes(k)?'desc':''}">${k==='assignments'?assignmentHtml(r):k==='Ticket Number'?`<span class="ticket-ref">${escape(r[k]||'Not recorded')}</span>`:k==='Status'?`<span class="pill ${r.state==='Done'?'done':r.state==='Unknown'?'unknown':''}">${escape(String(r[k]||'Not recorded').trim())}</span>`:k==='Pending With'?`<span class="pill ${r.pending_side==='Client'?'client':r.pending_side==='Consultant'?'consultant':''}">${escape(r[k]||'Not specified')}</span>`:k==='client_age_days'&&(Number(r[k])||0)>0?`<span class="pill ${Number(r[k])>=14?'unknown':'client'}">${escape(r[k])} d</span>`:escape(r[k]??'')}</td>`).join('')}<td><div class="toolbar"><button data-edit="${escape(r['Entry ID'])}">Log work</button><button type="button" class="secondary manage-action" data-manage="${escape(r['Entry ID'])}">Remove / merge</button></div></td></tr>`).join('')}</tbody></table>`:'<p class="empty">No matching records.</p>'}function bindEdit(id){$(id).querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.edit));$(id).querySelectorAll('[data-manage]').forEach(b=>b.onclick=()=>openManage(b.dataset.manage))}
 function drawRecords(){
   const q=norm($('search').value),p=$('recordPerson').value,s=$('recordStatus').value,side=$('recordPending').value,basis=$('recordBasis').value,b=[$('recordFrom').value,$('recordTo').value];
   $('recordFromField').classList.toggle('hidden',basis==='all');$('recordToField').classList.toggle('hidden',basis==='all');
   if(basis!=='all'&&b[0]&&b[1]&&b[0]>b[1]){$('recordSummary').textContent='Choose an end date on or after the start date.';$('recordsTable').innerHTML='';$('recordPager').innerHTML='';return}
-  const worked=basis==='worked'?new Set(data.events.filter(e=>inRange(e.activity_date,b)&&(!p||norm(e.actor)===norm(p))).map(e=>e.entry_id)):null;
+  const worked=basis==='worked'?new Set(eventsInRange(b,p,false).map(e=>e.entry_id)):null;
   let rs=data.rows.filter(r=>(!q||searchText(r).includes(q))&&assigned(r,p)&&(!s||(s==='(Not recorded)'?!norm(r.Status):norm(s)===norm(r.Status)))&&(!side||side===r.pending_side)&&
     (basis==='all'||basis==='created'&&dateMatch(r,'Created',b)||basis==='resolved'&&dateMatch(r,'Resolved',b)||basis==='worked'&&worked.has(r['Entry ID'])||basis==='pending'&&inRange(r['Pending With Business Date'],b)));
   $('recordSummary').innerHTML=`<span class="pill">${rs.length} tickets</span><span class="pill done">${rs.filter(r=>r.state==='Done').length} completed / closed</span><span class="pill">${rs.filter(r=>r.state==='Open').length} open</span><span class="pill client">${rs.filter(r=>r.pending_side==='Client').length} client pending</span><span class="pill consultant">${rs.filter(r=>r.pending_side==='Consultant').length} consultant pending</span><span class="pill unknown">${rs.filter(r=>r.state==='Unknown').length} status missing / review</span>`;
@@ -418,7 +810,7 @@ function drawRecords(){
   $('recordsTable').innerHTML=recordTable(rs.slice(recordPage*pageSize,(recordPage+1)*pageSize),['Ticket Number','Ticket Description','Type','Created Date','assignments','Status','Pending With','Ageing (Days)','Entry ID']);bindEdit('recordsTable');
 }
 function visibleChanges(e){return Object.entries(e.changes||{}).filter(([k])=>!['Comments / Progress','Defferred Justification','Deferred Justification','Sr. No'].includes(k))}
-function eventHtml(es){return es.length?es.map(e=>{const r=rowById(e.entry_id);return `<div class="event"><div class="inline"><strong>${escape(e.activity_date)} · ${escape(e.actor)}</strong><span class="pill">${escape(e.action==='add'?'New':'Update')}</span>${r?`<button type="button" class="secondary" data-edit="${escape(e.entry_id)}">${escape(r['Ticket Number']||e.entry_id)}</button>`:`<span class="pill unknown">${escape(e.entry_id)} · history only</span>`}${e.hours!==null?`<span class="muted">${escape(e.hours)} h</span>`:''}</div><p>${escape(e.note||'No note')}</p><p class="muted">Status: ${escape(e.status||'Not recorded')} · Pending: ${escape(e.pending||'Not specified')} · Saved ${escape(e.saved_at)}</p><details><summary>Changed fields (${visibleChanges(e).length})</summary>${visibleChanges(e).map(([k,v])=>`<p><strong>${escape(k)}:</strong> ${escape(v[0]||'—')} → ${escape(v[1]||'—')}</p>`).join('')}</details></div>`}).join(''):'<p class="empty">No daily updates logged yet.</p>'}function renderEntryEvents(){$('entryEvents').innerHTML=eventHtml(data.events.filter(e=>e.entry_id===editing));bindEdit('entryEvents')}function drawHistory(){let p=$('historyPerson').value,q=norm($('historySearch').value),b=[$('historyFrom').value,$('historyTo').value];const list=data.events.filter(e=>inRange(e.activity_date,b)&&(!p||norm(e.actor)===norm(p))&&(!q||eventText(e).includes(q)));historyPage=pager('historyPager',list.length,historyPage,n=>{historyPage=n;drawHistory();$('historyList').scrollIntoView({block:'start'})});$('historyList').innerHTML=eventHtml(list.slice(historyPage*pageSize,(historyPage+1)*pageSize));bindEdit('historyList')}
+function eventHtml(es){return es.length?es.map(e=>{const r=rowById(e.entry_id);return `<div class="event"><div class="inline"><strong>${escape(e.activity_date)} · ${escape(e.actor)}</strong><span class="pill">${escape(e.action==='add'?'New':'Update')}</span>${r?`<button type="button" class="secondary" data-edit="${escape(e.entry_id)}">${escape(r['Ticket Number']||e.entry_id)}</button>`:`<span class="pill unknown">${escape(e.entry_id)} · history only</span>`}${e.hours!==null?`<span class="muted">${escape(e.hours)} h</span>`:''}</div><p>${escape(e.note||'No note')}</p><p class="muted">Status: ${escape(e.status||'Not recorded')} · Pending: ${escape(e.pending||'Not specified')} · Saved ${escape(e.saved_at)}</p><details><summary>Changed fields (${visibleChanges(e).length})</summary>${visibleChanges(e).map(([k,v])=>`<p><strong>${escape(k)}:</strong> ${escape(v[0]||'—')} → ${escape(v[1]||'—')}</p>`).join('')}</details></div>`}).join(''):'<p class="empty">No daily updates logged yet.</p>'}function renderEntryEvents(){$('entryEvents').innerHTML=eventHtml(data.events.filter(e=>e.entry_id===editing));bindEdit('entryEvents')}function drawHistory(){let p=$('historyPerson').value,q=norm($('historySearch').value),b=[$('historyFrom').value,$('historyTo').value];const base=eventsInRange(b,p,true),list=q?base.filter(e=>eventText(e).includes(q)):base;historyPage=pager('historyPager',list.length,historyPage,n=>{historyPage=n;drawHistory();$('historyList').scrollIntoView({block:'start'})});$('historyList').innerHTML=eventHtml(list.slice(historyPage*pageSize,(historyPage+1)*pageSize));bindEdit('historyList')}
 function getPreferences(){return {actor:$('actor').value,aliases:$('clientAliases').value,tab,view:Object.fromEntries(['perspective','person','period','month','from','to','effortFilter','effortSearch','effortStatus','effortModule','effortAssignee','effortPending','effortSort','recordPerson','recordStatus','recordPending','recordBasis','recordFrom','recordTo','search','historyFrom','historyTo','historyPerson','historySearch'].map(k=>[k,$(k).value]))}}
 function applyPreferences(p){if(!p||typeof p!=='object')return;$('actor').value=p.actor||'';$('entryActor').value=$('actor').value;$('clientAliases').value=p.aliases||'';try{localStorage.setItem('trackerActor',$('actor').value);localStorage.setItem('trackerClientAliases',$('clientAliases').value)}catch{}}
 function setAvailable(available){
@@ -430,7 +822,7 @@ function startupState(title,hint='',retry=false,reload=false){
 }
 function standalone(){
   setAvailable(false);startupState('Open Activity Tracker from Excel','Open your shared Excel workbook, then select Activity Tracker on the Home ribbon.');
-  document.querySelector('.identity').classList.add('hidden');document.querySelector('.nav').classList.add('hidden');document.querySelector('main > details').classList.add('hidden');
+  document.querySelector('.identity')?.classList.add('hidden');document.querySelector('.nav')?.classList.add('hidden');document.querySelector('main > details')?.classList.add('hidden');
   for(const k of ['dashboard','records','entry','fast','manage','history','reports'])$(k).classList.add('hidden');
 }
 function startTimer(){
