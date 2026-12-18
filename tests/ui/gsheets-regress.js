@@ -1,109 +1,135 @@
 'use strict';
-// Real Chrome E2E Regression for Google Sheets Timesheet Add-on (including postMessage iframe bridge!)
+// Real Chrome E2E Regression for V2.0 Single-Sheet Client Ticket & Daily Activity Tracker
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os');
 const root = path.join(__dirname, '..', '..', 'google-sheets');
 const results = [];
 const ok = (name, cond, info = '') => results.push([cond ? 'PASS' : 'FAIL', name, info]);
 
-function makeMockSheets() {
-  const mk = (tot, rows) => [
-    [],
-    ['', 'Daily Timesheet Tracker', '', '', '', '', 'Total Effort Hours'],
-    ['', '', '', '', '', '', String(tot)],
-    [],
-    ['', 'Date', 'Project', 'Description', 'Start Time', 'End Time', 'Effort Hours', 'Status', 'Remark '],
-    ...rows.map(r => ['', ...r])
-  ];
+function initialDailyRows() {
   return [
-    { sheetId: 10, title: 'Timesheet - Nov  2026 ', cells: mk(14, [
-      ['10.11.2026', 'ZAPI01 - Tax ID Service', 'Initial OData setup', '10.00 am', '4.00 pm', '6.00', 'Completed', ''],
-      ['14.11.2026', 'ZGRN_SCAN - Barcode Fix', 'Fixed scanner focus', '9.30 am', '5.30 pm', '8.00', 'Completed', '']
-    ]) },
-    { sheetId: 20, title: 'Timesheet - Dec  2026 ', cells: mk(12.5, [
-      ['01.12.2026', 'ZAPI01 - PRD Tax Logic', 'Updated tax mapping', '1.00 pm', '5.00 pm', '4.00', 'Completed', 'TR100'],
-      ['17.12.2026', 'Smartform - SD Invoice', 'Created new SD layout', '9.30 am', '6.00 pm', '8.50', '', '']
-    ]) },
-    { sheetId: 99, title: 'AI Application  ', cells: [['Bot', 'React', '110', '88000']] }
+    ['Entry ID', 'Date', 'Month', 'Client', 'Ticket Number', 'Ticket Title', 'Module', 'Work Description', 'From Time', 'To Time', 'Effort Hours', 'Status', 'Remark', 'Updated At'],
+    ['ENT-0001', '2026-11-10', 'Nov-2026', 'Ramachandran', 'RTC001', 'ZAPI01 Tax ID Service', 'API / OData', 'Initial OData service setup', '09:30', '15:30', '6.00', 'In Progress', '', '2026-11-10T16:00:00Z'],
+    ['ENT-0002', '2026-11-14', 'Nov-2026', 'Ramachandran', 'RTC002', 'GRN Barcode Scanner', 'MM', 'Fixed scanner focus issue', '09:30', '17:30', '8.00', 'UAT', '', '2026-11-14T18:00:00Z'],
+    ['ENT-0003', '2026-12-02', 'Dec-2026', 'Ramachandran', 'RTC001', 'ZAPI01 Tax ID Service', 'API / OData', 'Updated PRD tax mapping', '13:00', '17:00', '4.00', 'Completed', 'TR100', '2026-12-02T17:10:00Z'],
+    ['ENT-0004', '2026-12-17', 'Dec-2026', 'Ramachandran', 'RTC002', 'GRN Barcode Scanner', 'MM', 'UAT feedback & batch check', '09:30', '18:00', '8.50', 'In Progress', '', '2026-12-17T18:05:00Z']
   ];
 }
 
-// Host page simulating Google Apps Script Bridge.html + Code.gs RPC over postMessage!
+function initialDropdownRows() {
+  return [
+    ['Client Name', 'Number Range Start', 'Last Ticket Number', 'Default Client', '', 'Status', 'Module', '', 'Setting', 'Value'],
+    ['Ramachandran', 'RTC001', 'RTC002', 'Yes', '', 'In Progress', 'ABAP', '', 'Default Morning Start', '09:30'],
+    ['', '', '', '', '', 'Completed', 'MM', '', 'Default Evening End', '18:00'],
+    ['', '', '', '', '', 'UAT', 'SD', '', '', ''],
+    ['', '', '', '', '', 'On Hold', 'API / OData', '', '', ''],
+    ['', '', '', '', '', 'Moved to PRD', 'Smartform / Adobe', '', '', '']
+  ];
+}
+
+// Host page simulating Google Apps Script Bridge.html + V2.0 Code.gs RPC over postMessage!
 function bridgeHostHtml(port) {
   return `<!doctype html><html><body style="margin:0;height:100vh">
-  <iframe id="f" style="border:0;width:100%;height:100%" src="http://127.0.0.1:${port}/index.html#gsheets-bridge=test-tok-1&surface=sidebar"></iframe>
+  <iframe id="f" style="border:0;width:100%;height:100%" src="http://127.0.0.1:${port}/index.html#gsheets-bridge=test-tok-v2&surface=sidebar"></iframe>
   <script>
-    const sheets = ${JSON.stringify(makeMockSheets())};
-    window.__sheets = sheets;
+    let daily = ${JSON.stringify(initialDailyRows())};
+    let dropdown = ${JSON.stringify(initialDropdownRows())};
     window.__expandedOpened = 0;
-    function recomputeG3(sh) {
-      if (sh.cells[4]?.[1] !== 'Date') return;
-      let sum = 0;
-      for (let r = 5; r < sh.cells.length; r++) sum += parseFloat(sh.cells[r]?.[6]) || 0;
-      sh.cells[2][6] = sum.toFixed(2);
+
+    const trim = v => String(v ?? '').trim();
+    const sig13 = row => JSON.stringify((row || []).slice(0, 13).map(trim));
+    function nextEntId() {
+      let max = 0;
+      for (let i = 1; i < daily.length; i++) {
+        const m = trim(daily[i][0]).match(/^ENT-(\\d+)$/i);
+        if (m) max = Math.max(max, Number(m[1]));
+      }
+      return 'ENT-' + String(max + 1).padStart(4, '0');
+    }
+    function allocTicket(clientName, reqTicket, isNew) {
+      let cRow = 1;
+      for (let r = 1; r < dropdown.length; r++) {
+        if (trim(dropdown[r][0]).toLowerCase() === trim(clientName).toLowerCase()) { cRow = r; break; }
+      }
+      const seed = trim(dropdown[cRow]?.[1] || 'RTC001').toUpperCase();
+      const sm = seed.match(/^([A-Z][A-Z0-9_-]*?)(\\d+)$/);
+      const prefix = sm ? sm[1] : 'RTC', pad = sm ? sm[2].length : 3, start = sm ? Number(sm[2]) : 1;
+      const re = new RegExp('^' + prefix + '(\\\\d+)$', 'i');
+      let max = 0;
+      const lastCfg = trim(dropdown[cRow]?.[2] || '').match(re);
+      if (lastCfg) max = Math.max(max, Number(lastCfg[1]));
+      for (let i = 1; i < daily.length; i++) {
+        const tm = trim(daily[i][4]).match(re);
+        if (tm) max = Math.max(max, Number(tm[1]));
+      }
+      let out = trim(reqTicket).toUpperCase();
+      if (isNew || !out) {
+        const n = max === 0 ? start : Math.max(start, max + 1);
+        out = prefix + String(n).padStart(pad, '0');
+        if (dropdown[cRow]) dropdown[cRow][2] = out;
+      }
+      return out;
     }
     function readWb() {
       return {
-        spreadsheetTitle: 'Consultant Timesheet 2026',
+        spreadsheetTitle: 'Client Activity & Ticket Tracker (RTC - UAT)',
         userEmail: 'consultant@example.com',
-        sheets: sheets.map(s => ({ sheetId: s.sheetId, title: s.title, displayValues: s.cells, rawValues: s.cells }))
+        dailyDisplay: daily.map(r => r.map(String)),
+        dailyRaw: daily.map((r, i) => i === 0 ? [] : r.map((v, c) => c === 10 ? Number(v) : null)),
+        dropdownDisplay: dropdown.map(r => r.map(String))
       };
     }
-    const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    function findOrMake(ym) {
-      const m = Number(ym.slice(5,7)), y = ym.slice(0,4);
-      let hit = sheets.find(s => s.title.toLowerCase().includes(MONTHS[m-1].toLowerCase()) && s.title.includes(y));
-      if (hit) return { sh: hit, created: false };
-      const title = 'Timesheet - ' + MONTHS[m-1] + ' ' + y;
-      hit = { sheetId: Date.now(), title, cells: [[],['','Daily Timesheet Tracker','','','','','Total Effort Hours'],['','','','','','','0.00'],[],['','Date','Project','Description','Start Time','End Time','Effort Hours','Status','Remark ']] };
-      sheets.push(hit);
-      return { sh: hit, created: true };
-    }
-    const sig8 = row => JSON.stringify([1,2,3,4,5,6,7,8].map(i => String(row?.[i] ?? '').trim()));
+
     window.addEventListener('message', ev => {
       const msg = ev.data;
       if (!msg || msg.channel !== 'gsheets-timesheet-v1' || msg.kind !== 'request') return;
-      const reply = (ok, data, error) => ev.source.postMessage({ channel: 'gsheets-timesheet-v1', kind: 'response', token: 'test-tok-1', id: msg.id, ok, data, error }, '*');
+      const reply = (ok, data, error) => ev.source.postMessage({ channel: 'gsheets-timesheet-v1', kind: 'response', token: 'test-tok-v2', id: msg.id, ok, data, error }, '*');
       try {
         const p = msg.payload || {};
         if (msg.op === 'read') return reply(true, readWb());
         if (msg.op === 'openExpanded') { window.__expandedOpened++; return reply(true, { opened: true }); }
         if (msg.op === 'downloadNotify') return reply(true, { ok: true });
-        if (msg.op === 'ensureMonthTab') { const r = findOrMake(p.month); return reply(true, { sheet_name: r.sh.title, created: r.created, workbook: readWb() }); }
         if (msg.op === 'saveEntry') {
           if (p.mode === 'edit') {
-            const sh = sheets.find(s => s.title === p.sheet_name);
-            if (sig8(sh.cells[p.sheet_row - 1]) !== p.signature) throw new Error('Row modified concurrently');
-            sh.cells[p.sheet_row - 1] = ['', ...p.cells.map(String)];
-            recomputeG3(sh);
-            return reply(true, { saved_sheet: sh.title, saved_row: p.sheet_row, workbook: readWb() });
+            const idx = Number(p.sheet_row) - 1;
+            if (sig13(daily[idx]) !== p.signature) throw new Error('Concurrent edit detected');
+            const row = p.cells.map(String);
+            row[0] = p.entry_id;
+            daily[idx] = row;
+            return reply(true, { entry_id: p.entry_id, ticket: row[4], sheet_row: p.sheet_row, workbook: readWb() });
           }
-          const { sh } = findOrMake(p.month);
-          sh.cells.push(['', ...p.cells.map(String)]);
-          recomputeG3(sh);
-          return reply(true, { saved_sheet: sh.title, saved_row: sh.cells.length, workbook: readWb() });
-        }
-        if (msg.op === 'deleteEntry') {
-          const sh = sheets.find(s => s.title === p.sheet_name);
-          if (sig8(sh.cells[p.sheet_row - 1]) !== p.signature) throw new Error('Row modified concurrently');
-          sh.cells.splice(p.sheet_row - 1, 1);
-          recomputeG3(sh);
-          return reply(true, { deleted_sheet: sh.title, deleted_row: p.sheet_row, workbook: readWb() });
+          const eid = nextEntId();
+          const tkt = allocTicket(p.client, p.ticket, p.new_ticket);
+          const row = p.cells.map(String);
+          row[0] = eid; row[4] = tkt;
+          daily.push(row);
+          return reply(true, { entry_id: eid, ticket: tkt, sheet_row: daily.length, workbook: readWb() });
         }
         if (msg.op === 'saveBatch') {
           for (const it of p.edits) {
             if (it.mode === 'edit') {
-              const sh = sheets.find(s => s.title === it.sheet_name);
-              if (sig8(sh.cells[it.sheet_row - 1]) !== it.signature) throw new Error('Batch conflict');
-              sh.cells[it.sheet_row - 1] = ['', ...it.cells.map(String)];
-              recomputeG3(sh);
+              const idx = Number(it.sheet_row) - 1;
+              if (sig13(daily[idx]) !== it.signature) throw new Error('Batch conflict');
+              const row = it.cells.map(String); row[0] = it.entry_id;
+              daily[idx] = row;
             } else {
-              const { sh } = findOrMake(it.month);
-              sh.cells.push(['', ...it.cells.map(String)]);
-              recomputeG3(sh);
+              const eid = nextEntId();
+              const tkt = allocTicket(it.client, it.ticket, it.new_ticket);
+              const row = it.cells.map(String); row[0] = eid; row[4] = tkt;
+              daily.push(row);
             }
           }
           return reply(true, { saved_count: p.edits.length, workbook: readWb() });
+        }
+        if (msg.op === 'deleteEntry') {
+          const idx = Number(p.sheet_row) - 1;
+          if (sig13(daily[idx]) !== p.signature) throw new Error('Delete signature mismatch');
+          daily.splice(idx, 1);
+          return reply(true, { deleted_row: p.sheet_row, workbook: readWb() });
+        }
+        if (msg.op === 'saveConfig') {
+          dropdown = p.rows2d.map(r => r.map(String));
+          return reply(true, { saved: true, workbook: readWb() });
         }
       } catch (e) { reply(false, null, e.message); }
     });
@@ -126,106 +152,142 @@ function bridgeHostHtml(port) {
 
   const chromePath = process.env.CHROME_PATH || (process.platform === 'win32' ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' : '/usr/bin/google-chrome');
   const browser = await chromium.launch({ executablePath: chromePath, args: ['--no-sandbox'] });
-  const page = await browser.newPage({ viewport: { width: 1320, height: 920 }, acceptDownloads: true });
+  const page = await browser.newPage({ viewport: { width: 1360, height: 920 }, acceptDownloads: true });
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('dialog', d => { errors.push('DIALOG:' + d.message()); d.dismiss(); });
 
   await page.goto(`http://127.0.0.1:${port}/bridge-host`);
   const f = page.frameLocator('#f');
-  await f.locator('#startupPanel.hidden').waitFor({ state: 'attached', timeout: 10000 });
+  await f.locator('#kpiGrid .kpi').first().waitFor({ state: 'visible', timeout: 10000 });
   const app = page.frames()[1];
 
-  // 1. Bridge load & header
-  ok('Loads workbook over postMessage bridge (ignores non-timesheet tab)', (await app.textContent('#headTotal')).includes('26.5 h across 2 tabs'), await app.textContent('#headTotal'));
-  ok('Shows Google user email & workbook title', (await app.textContent('#wbTitle')) === 'Consultant Timesheet 2026' && (await app.textContent('#headUser')) === 'consultant@example.com');
-  ok('Sidebar Full screen button triggers bridge openExpanded', await app.isVisible('#expandBtn'));
-  await app.click('#expandBtn'); await app.waitForTimeout(80);
+  // 1. Single-sheet load, totals & Next Auto Ticket preview
+  const subTxt = await app.textContent('#wbSub');
+  ok('Loads single-sheet workbook over postMessage bridge with Next Auto Ticket RTC003', subTxt.includes('4 daily entries') && subTxt.includes('2 tickets') && subTxt.includes('26.5 h') && subTxt.includes('Next Ramachandran: RTC003'), subTxt);
+  ok('Sidebar Full screen button triggers bridge openExpanded', await app.isVisible('#btnExpand'));
+  await app.click('#btnExpand'); await app.waitForTimeout(60);
   ok('openExpanded RPC received by host', await page.evaluate(() => window.__expandedOpened === 1));
 
-  // 2. Frozen sticky header + Executive Dashboard
-  ok('Dashboard renders 5 executive KPI cards + exact G3 sync', (await app.$$('#metrics .metric')).length === 5 && (await app.textContent('#metrics')).includes('12.5 h') && (await app.textContent('#tabScorecard')).includes('Exact match'));
-  await app.evaluate(() => window.scrollTo(0, 500)); await app.waitForTimeout(80);
-  const st = await app.$eval('#appChrome', el => ({ pos: getComputedStyle(el).position, top: Math.round(el.getBoundingClientRect().top), sc: el.classList.contains('is-scrolled') }));
-  ok('Header + tab bar frozen at top while scrolling', st.pos === 'sticky' && st.top === 0 && st.sc, JSON.stringify(st));
+  // 2. Frozen sticky header + 5 Executive KPI cards
+  ok('Dashboard renders 5 executive KPI cards including RTC003 Next Auto Ticket', (await app.$$('#kpiGrid .kpi')).length === 5 && (await app.textContent('#kpiGrid')).includes('RTC003'));
+  await app.evaluate(() => window.scrollTo(0, 400)); await app.waitForTimeout(60);
+  const st = await app.$eval('#appChrome', el => ({ pos: getComputedStyle(el).position, top: Math.round(el.getBoundingClientRect().top) }));
+  ok('Header + tab bar frozen at top while scrolling', st.pos === 'sticky' && st.top === 0, JSON.stringify(st));
   await app.evaluate(() => window.scrollTo(0, 0));
 
-  // 3. Dynamic SVG Charts
-  ok('Default Trend SVG column chart renders', (await app.$('#dynStage svg.svg-chart')) !== null);
-  await app.click('#dynDim [data-dim=topic]'); await app.click('#dynViz [data-viz=donut]'); await app.waitForTimeout(80);
-  ok('Programs SVG donut renders', (await app.$$('#dynStage .donut-item')).length === 2);
+  // 3. Dynamic SVG Analytics Charts
+  ok('Default SVG column chart renders', (await app.$('#chartBox svg')) !== null);
+  await app.click('#cDim [data-dim=modules]'); await app.click('#cKind [data-k=donut]'); await app.waitForTimeout(80);
+  ok('Modules SVG donut chart renders', (await app.$('#chartBox svg circle')) !== null);
 
-  // 4. Log new entry with Start/End time auto-calculation + break chip
-  await app.click('.nav [data-tab=entry]'); await app.waitForTimeout(80);
-  await app.fill('#fDate', '2026-12-18'); await app.dispatchEvent('#fDate', 'change');
-  await app.fill('#fProject', 'ZAPI01 - Transport release');
-  await app.fill('#fDesc', 'Moved TR to QAS');
-  await app.fill('#fStart', '9:30 AM'); await app.fill('#fEnd', '6:00 PM');
-  ok('Start & End time auto-calculates 8.5 hours', (await app.inputValue('#fHours')) === '8.5', await app.inputValue('#fHours'));
-  await app.click('[data-hchip="-0.5"]');
-  ok('Break deduction chip adjusts to 8 hours', (await app.inputValue('#fHours')) === '8');
-  await app.click('#saveEntryBtn');
-  await app.waitForFunction(() => /Saved 8 h/.test(document.getElementById('message').textContent), null, { timeout: 5000 });
-  ok('New entry saved to Dec 2026 tab and updates header total', (await app.textContent('#headTotal')).includes('34.5 h'));
+  // 4. Create + New Ticket (auto-generates RTC003) + Time Picker morning default 09:30 & break chip
+  await app.click('#btnQuickNew'); await app.waitForTimeout(100);
+  ok('+ New Ticket pre-fills sequential RTC003 and morning start 09:30', (await app.inputValue('#fTicket')) === 'RTC003' && (await app.inputValue('#fFromTime')) === '09:30' && (await app.inputValue('#fHours')) === '8.5');
+  await app.click('#fTimeChips [data-break="0.5"]');
+  ok('Break chip deducts 30m from auto-calculated time picker hours (8.0 h)', (await app.inputValue('#fHours')) === '8');
+  await app.fill('#fDate', '2026-12-18');
+  await app.fill('#fTitle', 'Sales Invoice Smartform GST Layout');
+  await app.fill('#fDesc', 'Built GST HSN summary table and QR alignment');
+  await app.click('#btnSaveEntry');
+  await app.waitForFunction(() => document.getElementById('wbSub').textContent.includes('Next Ramachandran: RTC004'), null, { timeout: 5000 });
+  ok('Saving RTC003 increments Next Auto Ticket to RTC004 and updates total to 34.5 h', (await app.textContent('#wbSub')).includes('34.5 h'));
 
-  // 5. Auto-create new month tab (Jan 2027)
-  await app.click('.nav [data-tab=entry]');
-  await app.fill('#fDate', '2027-01-04'); await app.dispatchEvent('#fDate', 'change');
-  ok('Shows auto-create hint for new month tab', (await app.textContent('#targetTabHint')).includes('Will auto-create tab: Timesheet - Jan 2027'));
-  await app.fill('#fProject', 'S4 Migration - Kickoff'); await app.fill('#fHours', '5');
-  await app.click('#saveEntryBtn');
-  await app.waitForFunction(() => /Timesheet - Jan 2027/.test(document.getElementById('message').textContent), null, { timeout: 5000 });
-  ok('Auto-created Timesheet - Jan 2027 tab (3 timesheet tabs total)', (await app.textContent('#headTotal')).includes('3 tabs'));
+  // 5. Continue Existing Ticket across days (logs another day on RTC003 without creating RTC004)
+  await app.click('[data-continue-tkt="RTC003"]'); await app.waitForTimeout(80);
+  ok('Continue Existing Ticket locks RTC003 and pre-fills its Title', (await app.inputValue('#fTicket')) === 'RTC003' && (await app.inputValue('#fTitle')) === 'Sales Invoice Smartform GST Layout');
+  await app.fill('#fDate', '2026-12-19');
+  await app.fill('#fFromTime', '09:30'); await app.dispatchEvent('#fFromTime', 'input');
+  await app.fill('#fToTime', '13:30'); await app.dispatchEvent('#fToTime', 'input');
+  ok('Time picker live recalculates 09:30 -> 13:30 = 4 hours', (await app.inputValue('#fHours')) === '4');
+  await app.fill('#fDesc', 'UAT print testing with finance user');
+  await app.click('#btnSaveEntry');
+  await app.waitForFunction(() => document.getElementById('wbSub').textContent.includes('38.5 h'), null, { timeout: 5000 });
+  ok('Continuing RTC003 keeps ticket count at 3 and Next Auto Ticket at RTC004', (await app.textContent('#wbSub')).includes('3 tickets') && (await app.textContent('#wbSub')).includes('RTC004'));
 
-  // 6. Fast Grid multi-row batch save
-  await app.click('.nav [data-tab=fast]'); await app.waitForTimeout(100);
-  await app.click('#fastAdd1');
-  await app.fill('#fastGridWrap tbody tr:first-child [data-fk=project]', 'Fast Grid Task');
-  await app.fill('#fastGridWrap tbody tr:first-child [data-fk=start_time]', '2:00 PM');
-  await app.fill('#fastGridWrap tbody tr:first-child [data-fk=end_time]', '5:00 PM');
-  ok('Fast Grid auto-fills Effort Hours from Start/End time', (await app.inputValue('#fastGridWrap tbody tr:first-child [data-fk=hours]')) === '3');
-  await app.click('#fastSaveBtn');
-  await app.waitForFunction(() => /Saved 1 row/.test(document.getElementById('message').textContent), null, { timeout: 5000 });
-  ok('Fast Grid batch save persisted', (await app.textContent('#headTotal')).includes('42.5 h'));
+  // 6. Fast Grid multi-row batch add with sequential new ticket preview (RTC004) + time auto-calc
+  await app.click('#navTabs [data-tab=fast]'); await app.waitForTimeout(100);
+  await app.click('#fgAddNew');
+  ok('Fast Grid + New Ticket Row previews next sequential ticket RTC004', (await app.inputValue('#fgBody tr:first-child [data-fgk=ticket]')) === 'RTC004');
+  await app.fill('#fgBody tr:first-child [data-fgk=date]', '2026-12-20');
+  await app.fill('#fgBody tr:first-child [data-fgk=title]', 'Vendor Aging ALV Report');
+  await app.fill('#fgBody tr:first-child [data-fgk=description]', 'Built selection screen & aging buckets');
+  await app.fill('#fgBody tr:first-child [data-fgk=from_time]', '14:00'); await app.dispatchEvent('#fgBody tr:first-child [data-fgk=from_time]', 'input');
+  await app.fill('#fgBody tr:first-child [data-fgk=to_time]', '17:00'); await app.dispatchEvent('#fgBody tr:first-child [data-fgk=to_time]', 'input');
+  ok('Fast Grid time picker auto-calculates 3 hours', (await app.inputValue('#fgBody tr:first-child [data-fgk=hours]')) === '3');
+  await app.click('#fgSave');
+  await app.waitForFunction(() => document.getElementById('wbSub').textContent.includes('RTC005'), null, { timeout: 5000 });
+  ok('Fast Grid batch save persists RTC004 and advances next ticket to RTC005', (await app.textContent('#wbSub')).includes('41.5 h'));
 
-  // 7. Inline Delete confirmation (no browser confirm dialog)
-  await app.click('.nav [data-tab=records]'); await app.waitForTimeout(100);
-  await app.click('#recordsTable [data-rdel] >> nth=0');
-  ok('Inline delete confirmation shown', !(await app.$eval('#deleteConfirmBar', e => e.classList.contains('hidden'))));
-  await app.click('#confirmDelYes');
-  await app.waitForFunction(() => /Deleted row/.test(document.getElementById('message').textContent), null, { timeout: 5000 });
-  ok('Delete removed row and updated total', (await app.textContent('#headTotal')).includes('37.5 h'), await app.textContent('#headTotal'));
+  // 7. Inline 2-click Delete in Daily Entries view (zero window.confirm)
+  await app.click('#navTabs [data-tab=records]');
+  await app.click('#rViewSwitch [data-rv=daily]'); await app.waitForTimeout(80);
+  await app.click('#rTableWrap [data-del-id="ENT-0007"]');
+  ok('First click arms inline Confirm? button without browser dialog', (await app.textContent('#rTableWrap [data-del-id="ENT-0007"]')) === 'Confirm?');
+  await app.click('#rTableWrap [data-del-id="ENT-0007"]');
+  await app.waitForFunction(() => document.getElementById('wbSub').textContent.includes('38.5 h'), null, { timeout: 5000 });
+  ok('Second click deletes row cleanly', (await app.textContent('#wbSub')).includes('6 daily entries'));
 
-  // 8. Fixed & Dynamic Reports + .xlsx download
-  await app.click('.nav [data-tab=reports]'); await app.waitForTimeout(150);
+  // 8. Clients & Dropdowns configuration tab
+  await app.click('#navTabs [data-tab=config]'); await app.waitForTimeout(80);
+  await app.click('#cfgAddClient');
+  await app.fill('#cfgClientsBody tr:last-child [data-cfgk=name]', 'SKS Textiles');
+  await app.fill('#cfgClientsBody tr:last-child [data-cfgk=start]', 'SKS001');
+  await app.click('#cfgSave');
+  await app.waitForTimeout(180);
+  await app.click('#btnQuickNew');
+  await app.evaluate(() => {
+    const sel = document.getElementById('fClient');
+    sel.value = 'SKS Textiles';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  ok('New client number range SKS001 saved to Dropdown Values and generates SKS001', (await app.inputValue('#fTicket')) === 'SKS001');
+
+  // 9. Fixed & Dynamic Reports — Cross-Month RTC Ticket Isolation + .xlsx Download
+  await app.click('#navTabs [data-tab=reports]'); await app.waitForTimeout(150);
   ok('Reports opens on Fixed reports (4 fixed cards, Dynamic builder hidden)', (await app.$$('#rpCards [data-std]')).length === 4 && !(await app.isVisible('#rpCustom')));
   await app.evaluate(() => { const m = document.getElementById('rpSMonth'); m.value = '2026-12'; m.dispatchEvent(new Event('change', { bubbles: true })); });
-  await app.waitForTimeout(250);
-  ok('Dec Program effort summary isolates Dec hours (23.5 h, excludes Nov & Jan)', (await app.textContent('#rpCount')).includes('23.5 h'), await app.textContent('#rpCount'));
+  await app.waitForTimeout(220);
+  // Dec entries: ENT-0003 (RTC001 4h) + ENT-0004 (RTC002 8.5h) + ENT-0005 (RTC003 8h) + ENT-0006 (RTC003 4h) = 24.5h across 3 tickets (excludes Nov's 14h!)
+  ok('Dec Ticket Effort Summary isolates Dec hours (24.5 h across 3 tickets, excludes Nov)', (await app.textContent('#rpCount')).includes('3 tickets') && (await app.textContent('#rpCount')).includes('24.5 h'), await app.textContent('#rpCount'));
   const [dl] = await Promise.all([page.waitForEvent('download'), app.click('#rpDownload')]);
-  const dlPath = path.join(os.tmpdir(), 'gs-report.xlsx');
+  const dlPath = path.join(os.tmpdir(), 'gs-v2-report.xlsx');
   fs.copyFileSync(await dl.path(), dlPath);
   ok('Downloads valid .xlsx report', dl.suggestedFilename().endsWith('.xlsx') && fs.statSync(dlPath).size > 500, dl.suggestedFilename());
 
-  await app.click('#reports [data-mode=custom]'); await app.waitForTimeout(150);
+  await app.click('#reports [data-mode=custom]'); await app.waitForTimeout(120);
   await app.evaluate(() => { const s = document.getElementById('rpType'); s.value = 'summary'; s.dispatchEvent(new Event('change', { bubbles: true })); });
-  await app.waitForTimeout(150);
+  await app.waitForTimeout(120);
   await app.click('#rpOpts [data-greset=clear]');
   await app.click('#rpOpts [data-groups] input[value=month]');
-  await app.click('#rpOpts [data-groups] input[value=topic]');
-  await app.waitForTimeout(250);
-  ok('Dynamic report builder groups by custom ordered fields', (await app.$$eval('#rpPreview th', ths => ths.map(t => t.textContent).join('|'))).startsWith('Month|Program / topic|Effort hours'));
+  await app.click('#rpOpts [data-groups] input[value=ticket]');
+  await app.waitForTimeout(200);
+  ok('Dynamic report builder groups by custom 1-2 ordered fields (Month, Ticket Number)', (await app.$$eval('#rpPreview th', ths => ths.map(t => t.textContent).join('|'))).startsWith('Month|Ticket Number|Effort hours'));
   ok('Zero page errors or blocked dialogs', errors.length === 0, errors.join(' | '));
 
-  // Save verification screenshots
-  await app.click('.nav [data-tab=dashboard]');
-  await app.click('#quickPeriods [data-qp=all]');
-  await app.waitForTimeout(200);
+  // Save fresh V2 UI verification screenshots
   if (process.env.SHOT_DIR) {
+    await page.setViewportSize({ width: 1360, height: 920 });
+    await app.evaluate(() => document.body.classList.remove('is-sidebar'));
+    await app.click('#navTabs [data-tab=dashboard]');
+    await app.click('#dPresets [data-p=all]');
+    await app.click('#cDim [data-dim=tickets]');
+    await app.click('#cKind [data-k=col]');
+    await app.waitForTimeout(180);
     await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'gs-dashboard.png') });
-    await app.click('.nav [data-tab=entry]'); await app.waitForTimeout(120);
+
+    await app.click('#btnQuickNew');
+    await app.evaluate(() => {
+      const sel = document.getElementById('fClient');
+      sel.value = 'Ramachandran';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await app.waitForTimeout(140);
     await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'gs-entry.png') });
-    await app.click('.nav [data-tab=reports]'); await app.click('#reports [data-mode=standard]'); await app.waitForTimeout(150);
+
+    await app.click('#navTabs [data-tab=reports]');
+    await app.click('#reports [data-mode=standard]');
+    await app.waitForTimeout(160);
     await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'gs-reports.png') });
   }
 

@@ -1,25 +1,25 @@
 'use strict';
-/* Shared Timesheet Core Engine for Google Sheets Add-on.
-   Zero DOM dependencies — runs in Browser, Google Apps Script, and Node.js tests.
-   Tailored to the 8-column monthly Timesheet format:
-   Date | Project | Description | Start Time | End Time | Effort Hours | Status | Remark */
+/* Unified Single-Sheet Client & Ticket Activity Engine (V2.0) for Google Sheets.
+   Zero DOM dependencies — runs identically in Browser, Google Apps Script, and Node.js tests.
+   Workbook Layout:
+   1. "Daily Entries" (Main Sheet — all months & daily logs in one clean table):
+      Entry ID | Date | Month | Client | Ticket Number | Ticket Title | Module |
+      Work Description | From Time | To Time | Effort Hours | Status | Remark | Updated At
+   2. "Dropdown Values" (Config & Standard Value Lists):
+      A:D -> Client Name | Number Range Start | Last Ticket Number | Default Client
+      F   -> Status
+      G   -> Module
+      I:J -> Setting | Value (Default Morning Start, Default Evening End) */
 const TimesheetCore = (() => {
-  const COLS = ['Date', 'Project', 'Description', 'Start Time', 'End Time', 'Effort Hours', 'Status', 'Remark'];
+  const HEADERS = [
+    'Entry ID', 'Date', 'Month', 'Client', 'Ticket Number', 'Ticket Title', 'Module',
+    'Work Description', 'From Time', 'To Time', 'Effort Hours', 'Status', 'Remark', 'Updated At'
+  ];
+  const MAIN_SHEET = 'Daily Entries';
+  const CONFIG_SHEET = 'Dropdown Values';
   const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const MONTH_ALIASES = {
-    jan: 1, january: 1,
-    feb: 2, february: 2,
-    mar: 3, march: 3,
-    apr: 4, april: 4,
-    may: 5,
-    jun: 6, june: 6,
-    jul: 7, july: 7,
-    aug: 8, augest: 8, august: 8,
-    sep: 9, sept: 9, september: 9,
-    oct: 10, october: 10,
-    nov: 11, november: 11,
-    dec: 12, december: 12
-  };
+  const DEFAULT_STATUSES = ['In Progress', 'Completed', 'UAT', 'Testing', 'On Hold', 'Pending Client', 'Moved to PRD', 'Cancelled'];
+  const DEFAULT_MODULES = ['ABAP', 'MM', 'SD', 'FICO', 'PP', 'QM', 'UI5 / Fiori', 'API / OData', 'Smartform / Adobe', 'RAP / CDS', 'Workflow'];
 
   const str = v => (v == null ? '' : String(v));
   const trim = v => str(v).trim();
@@ -39,11 +39,9 @@ const TimesheetCore = (() => {
     return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   }
 
-  // Parses DD.MM.YYYY, D-M-YYYY, DD/MM/YYYY, YYYY-MM-DD, DD-MMM-YYYY, or Sheets serial numbers.
   function parseDate(raw, rawNumeric = null) {
     if (typeof rawNumeric === 'number' && Number.isFinite(rawNumeric) && rawNumeric > 25000 && rawNumeric < 80000) {
-      const dt = new Date(Math.round((rawNumeric - 25569) * 86400000));
-      return dt.toISOString().slice(0, 10);
+      return new Date(Math.round((rawNumeric - 25569) * 86400000)).toISOString().slice(0, 10);
     }
     const s = trim(raw);
     if (!s) return '';
@@ -56,29 +54,31 @@ const TimesheetCore = (() => {
     m = s.match(/^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2,4})$/);
     if (m) {
       const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
-      // Primary locale in sheet is en_GB (DD.MM.YYYY / D-M-YYYY); fallback to MM/DD if middle > 12.
-      const d1 = +m[1], m1 = +m[2];
-      return validYmd(y, m1, d1) || validYmd(y, d1, m1);
-    }
-    m = s.match(/^(\d{1,2})[\s.\-/]+([A-Za-z]{3,9})[\s,.\-/]+(\d{2,4})$/);
-    if (m) {
-      const mo = MONTH_ALIASES[m[2].toLowerCase()];
-      const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
-      if (mo) return validYmd(y, mo, +m[1]);
+      return validYmd(y, +m[2], +m[1]) || validYmd(y, +m[1], +m[2]);
     }
     return '';
   }
 
-  function formatSheetDate(iso) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(str(iso))) return trim(iso);
-    return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+  function monthTag(iso) {
+    if (!/^\d{4}-\d{2}/.test(str(iso))) return '';
+    const m = +iso.slice(5, 7);
+    return `${MONTHS_SHORT[m - 1]}-${iso.slice(0, 4)}`;
   }
 
-  // Parses flexible human time strings ("9.30 am", "12.30PM", "6.300 pm", "14:30", "8:00 pm") -> minutes from 00:00 (0..1439) or null.
+  function monthLabel(ym) {
+    if (!/^\d{4}-\d{2}$/.test(str(ym))) return str(ym || 'Unknown');
+    const [y, m] = ym.split('-').map(Number);
+    return `${MONTHS_SHORT[m - 1]} ${y}`;
+  }
+
+  // Time parsing & native <input type="time"> ("HH:MM") <-> human display ("09:30 AM")
   function parseTimeMinutes(raw) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw < 1) {
+      return Math.round(raw * 1440) % 1440;
+    }
     const s = trim(raw);
     if (!s) return null;
-    const m = s.match(/^(\d{1,2})\s*[:.]\s*(\d{1,3})\s*(?::\d{1,2})?\s*([AaPp][Mm])?$/);
+    const m = s.match(/^(\d{1,2})\s*[:.]\s*(\d{1,3})(?:\s*[:.]\s*\d{1,2})?\s*([AaPp][Mm])?$/);
     if (!m) {
       const hOnly = s.match(/^(\d{1,2})\s*([AaPp][Mm])$/);
       if (!hOnly) return null;
@@ -90,7 +90,6 @@ const TimesheetCore = (() => {
       return hh * 60;
     }
     let hh = +m[1];
-    // Handle trailing-zero typo like "6.300 pm" -> "30"
     const mmStr = m[2].length === 3 && m[2].endsWith('0') ? m[2].slice(0, 2) : m[2];
     const mm = +mmStr;
     const ap = (m[3] || '').toLowerCase();
@@ -103,37 +102,35 @@ const TimesheetCore = (() => {
     return hh * 60 + mm;
   }
 
-  function formatTime12(mins) {
-    if (!Number.isInteger(mins) || mins < 0 || mins >= 1440) return '';
-    const h24 = Math.floor(mins / 60), mm = mins % 60;
-    const ap = h24 >= 12 ? 'PM' : 'AM';
-    const h12 = h24 % 12 || 12;
-    return `${h12}:${String(mm).padStart(2, '0')} ${ap}`;
-  }
-
   function formatTime24(mins) {
     if (!Number.isInteger(mins) || mins < 0 || mins >= 1440) return '';
     return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
   }
 
-  // Computes duration in hours between start & end time strings.
-  // Also handles common noon typo "12.00 AM" -> "6.30 PM" when user meant 12:00 PM noon (if 12:00 AM gives >14h while 12:00 PM gives <=10h).
-  function calcDurationHours(startRaw, endRaw) {
-    let s = parseTimeMinutes(startRaw), e = parseTimeMinutes(endRaw);
+  function formatTime12(mins) {
+    if (!Number.isInteger(mins) || mins < 0 || mins >= 1440) return '';
+    const h24 = Math.floor(mins / 60), mm = mins % 60;
+    const ap = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    return `${String(h12).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${ap}`;
+  }
+
+  function toTimeInput(raw) {
+    const mins = parseTimeMinutes(raw);
+    return mins === null ? '' : formatTime24(mins);
+  }
+
+  function calcDurationHours(fromRaw, toRaw) {
+    const s = parseTimeMinutes(fromRaw), e = parseTimeMinutes(toRaw);
     if (s === null || e === null) return null;
-    if (s < 60 && e >= 13 * 60 && /12\s*[:.]?\s*\d{0,2}\s*am/i.test(trim(startRaw))) {
-      s += 12 * 60;
-    }
     let diff = e - s;
-    if (diff <= 0) diff += 24 * 60;
-    if (diff <= 0 || diff > 24 * 60) return null;
+    if (diff <= 0) diff += 1440;
+    if (diff <= 0 || diff > 1440) return null;
     return round2(diff / 60);
   }
 
-  function parseHours(raw, rawNumeric = null) {
-    if (typeof rawNumeric === 'number' && Number.isFinite(rawNumeric) && rawNumeric >= 0 && rawNumeric <= 24) {
-      return round2(rawNumeric);
-    }
+  function parseHours(raw, rawNum = null) {
+    if (typeof rawNum === 'number' && Number.isFinite(rawNum) && rawNum >= 0 && rawNum <= 24) return round2(rawNum);
     const s = trim(raw).replace(/h(rs?)?$/i, '').trim();
     if (!s) return null;
     const n = Number(s);
@@ -142,298 +139,329 @@ const TimesheetCore = (() => {
 
   function classifyStatus(raw) {
     const s = norm(raw);
-    if (!s || s === '-') return 'Unstated';
-    if (['completed', 'complete', 'done', 'closed', 'resolved', 'finished', 'moved to prd'].some(w => s === w || s.startsWith(w))) return 'Completed';
-    if (['hold', 'on hold', 'blocked', 'waiting', 'pending', 'deferred'].some(w => s.includes(w))) return 'Blocked / Waiting';
-    return 'In Progress';
+    if (!s || s === '-') return 'Open';
+    if (['completed', 'complete', 'done', 'closed', 'resolved', 'moved to prd'].some(w => s === w || s.startsWith(w))) return 'Done';
+    if (['uat', 'testing', 'qa'].some(w => s === w || s.includes(w))) return 'UAT';
+    if (['on hold', 'hold', 'pending client', 'blocked', 'waiting', 'cancelled'].some(w => s === w || s.includes(w))) return 'Hold';
+    return 'Open';
   }
 
-  function normalizeStatusLabel(raw) {
-    const t = trim(raw);
-    if (!t) return '';
-    const state = classifyStatus(t);
-    if (state === 'Completed' && norm(t) === 'completed') return 'Completed';
-    return t;
+  // ---- Client Ticket Number Range Engine (e.g. "RTC001" -> prefix "RTC", pad 3, start 1) ----
+  function parseSeed(seedStr) {
+    const t = trim(seedStr).toUpperCase() || 'TKT001';
+    const m = t.match(/^([A-Z][A-Z0-9_-]*?)(\d+)$/);
+    if (!m) return { prefix: t.replace(/[^A-Z0-9_-]/g, '') || 'TKT', pad: 3, start: 1, seed: t + '001' };
+    return { prefix: m[1], pad: m[2].length, start: Math.max(1, Number(m[2])), seed: t };
   }
 
-  // Extracts a clean program / project topic prefix from entries like:
-  // "ZAPI01 - Chnage Of TAX ID / Meeting" -> "ZAPI01"
-  // "GO-FURGUL API Changes - MRP Price" -> "Go-Frugal API" / normalized prefix
-  function extractTopic(project, description = '') {
-    const src = trim(project) || trim(description);
-    if (!src) return 'General';
-    // Split on " - " or " / " or " – " when there is a concise leading identifier
-    const parts = src.split(/\s+[-–/]\s+|\s*\/\s*/);
-    let head = trim(parts[0] || src);
-    // Catch compact hyphen without leading space like "ZAPI01 -Logic changes"
-    const m = head.match(/^([A-Za-z0-9_]{3,28})\s*-\s*.+/);
-    if (m) head = trim(m[1]);
-    if (head.length > 42) head = head.slice(0, 42).trim();
-    return head || 'General';
+  function formatTicketNo(prefix, num, pad) {
+    return `${prefix}${String(num).padStart(pad, '0')}`;
   }
 
-  function parseMonthFromTitle(title) {
-    const s = norm(title);
-    // Look for month name + 4-digit or 2-digit year
-    const re = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:est|ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b[\s\-_.,']*(\d{4}|\d{2})\b/i;
-    const m = s.match(re);
-    if (!m) return '';
-    const mo = MONTH_ALIASES[m[1].toLowerCase()];
-    const yr = m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2]);
-    if (!mo || yr < 2000 || yr > 2100) return '';
-    return `${yr}-${String(mo).padStart(2, '0')}`;
+  function nextTicketNumber(clientName, clients, entries) {
+    const cObj = (clients || []).find(c => norm(c.name) === norm(clientName)) || (clients || [])[0] || { name: clientName || 'Default', start: 'RTC001', last: '' };
+    const { prefix, pad, start } = parseSeed(cObj.start);
+    const re = new RegExp('^' + prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\d+)$', 'i');
+    let maxFound = 0;
+    if (cObj.last) {
+      const lm = trim(cObj.last).match(re);
+      if (lm && Number.isSafeInteger(Number(lm[1]))) maxFound = Math.max(maxFound, Number(lm[1]));
+    }
+    for (const e of entries || []) {
+      const tm = trim(e.ticket || e['Ticket Number']).match(re);
+      if (tm && Number.isSafeInteger(Number(tm[1]))) maxFound = Math.max(maxFound, Number(tm[1]));
+    }
+    const nextNum = maxFound === 0 ? start : Math.max(start, maxFound + 1);
+    return formatTicketNo(prefix, nextNum, pad);
   }
 
-  function canonicalTabTitle(ym) {
-    if (!/^\d{4}-\d{2}$/.test(str(ym))) return 'Timesheet';
-    const [y, m] = ym.split('-').map(Number);
-    return `Timesheet - ${MONTHS_SHORT[m - 1]} ${y}`;
+  function nextEntryId(entries) {
+    let max = 0;
+    for (const e of entries || []) {
+      const id = trim(e.entry_id || e['Entry ID'] || e);
+      const m = id.match(/^ENT-(\d+)$/i);
+      if (m && Number.isSafeInteger(Number(m[1]))) max = Math.max(max, Number(m[1]));
+    }
+    return `ENT-${String(max + 1).padStart(4, '0')}`;
   }
 
-  function monthLabel(ym) {
-    if (!/^\d{4}-\d{2}$/.test(str(ym))) return str(ym || 'Unknown');
-    const [y, m] = ym.split('-').map(Number);
-    return `${MONTHS_SHORT[m - 1]} ${y}`;
+  function rowSignature(cells) {
+    return JSON.stringify(cells.slice(0, 13).map(v => trim(v)));
   }
 
-  // Detects if a 2D cell grid is a valid 8-column Timesheet tab (and NEVER a random notes/API sheet).
-  function detectLayout(displayValues) {
-    if (!Array.isArray(displayValues) || !displayValues.length) return null;
-    const maxScan = Math.min(10, displayValues.length);
-    for (let r = 0; r < maxScan; r++) {
-      const row = displayValues[r] || [];
-      for (let c = 0; c <= Math.min(4, row.length - 6); c++) {
-        const h0 = norm(row[c]), h1 = norm(row[c + 1]), h2 = norm(row[c + 2]),
-              h3 = norm(row[c + 3]), h4 = norm(row[c + 4]), h5 = norm(row[c + 5]);
-        if (h0 === 'date' && h1 === 'project' && h2 === 'description' &&
-            h3.startsWith('start') && h4.startsWith('end') && h5.includes('effort')) {
-          return {
-            headerRow: r,      // 0-based (4 for Row 5)
-            colStart: c,       // 0-based (1 for Column B)
-            totalCell: r >= 3 ? { row: 2, col: c + 5 } : null // G3 when colStart=1
-          };
+  // ---- Parse "Dropdown Values" Worksheet ----
+  function parseDropdownValues(rows) {
+    const clients = [];
+    const statuses = [];
+    const modules = [];
+    const settings = { defaultStart: '09:30', defaultEnd: '18:00' };
+    const seenClient = new Set(), seenSt = new Set(), seenMod = new Set();
+
+    if (Array.isArray(rows) && rows.length > 1) {
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i] || [];
+        const cName = trim(r[0]), cStart = trim(r[1]), cLast = trim(r[2]), cDef = norm(r[3]);
+        if (cName && !seenClient.has(norm(cName))) {
+          seenClient.add(norm(cName));
+          const parsed = parseSeed(cStart || 'RTC001');
+          clients.push({
+            row_index: i + 1,
+            name: cName,
+            start: parsed.seed,
+            prefix: parsed.prefix,
+            pad: parsed.pad,
+            last: cLast,
+            is_default: ['yes', 'true', '1', 'default', 'y'].includes(cDef)
+          });
         }
+        const st = trim(r[5]);
+        if (st && !seenSt.has(norm(st))) { seenSt.add(norm(st)); statuses.push(st); }
+        const mod = trim(r[6]);
+        if (mod && !seenMod.has(norm(mod))) { seenMod.add(norm(mod)); modules.push(mod); }
+        const sKey = norm(r[8]), sVal = trim(r[9]);
+        if (sKey.includes('start') && sVal) settings.defaultStart = toTimeInput(sVal) || '09:30';
+        if (sKey.includes('end') && sVal) settings.defaultEnd = toTimeInput(sVal) || '18:00';
       }
     }
-    return null;
+    if (!clients.length) {
+      clients.push({ row_index: 2, name: 'Ramachandran', start: 'RTC001', prefix: 'RTC', pad: 3, last: '', is_default: true });
+    }
+    if (!clients.some(c => c.is_default)) clients[0].is_default = true;
+    return {
+      clients,
+      statuses: statuses.length ? statuses : DEFAULT_STATUSES.slice(),
+      modules: modules.length ? modules : DEFAULT_MODULES.slice(),
+      settings
+    };
   }
 
-  function rowSignature(cells8) {
-    return JSON.stringify(cells8.map(v => trim(v)));
+  // Builds the 2D array to write back to "Dropdown Values"
+  function serializeDropdownValues(config) {
+    const clients = config.clients?.length ? config.clients : [{ name: 'Ramachandran', start: 'RTC001', last: '', is_default: true }];
+    const statuses = config.statuses?.length ? config.statuses : DEFAULT_STATUSES;
+    const modules = config.modules?.length ? config.modules : DEFAULT_MODULES;
+    const settings = [
+      ['Default Morning Start', config.settings?.defaultStart || '09:30'],
+      ['Default Evening End', config.settings?.defaultEnd || '18:00']
+    ];
+    const maxLen = Math.max(clients.length, statuses.length, modules.length, settings.length, 1);
+    const out = [['Client Name', 'Number Range Start', 'Last Ticket Number', 'Default Client', '', 'Status', 'Module', '', 'Setting', 'Value']];
+    for (let i = 0; i < maxLen; i++) {
+      const c = clients[i];
+      out.push([
+        c ? trim(c.name) : '',
+        c ? parseSeed(c.start).seed : '',
+        c ? trim(c.last || '') : '',
+        c ? (c.is_default ? 'Yes' : '') : '',
+        '',
+        statuses[i] ? trim(statuses[i]) : '',
+        modules[i] ? trim(modules[i]) : '',
+        '',
+        settings[i]?.[0] || '',
+        settings[i]?.[1] || ''
+      ]);
+    }
+    return out;
   }
 
-  // Parses one worksheet into { isTimesheet, tab, entries }.
-  function parseSheet({ sheetId = 0, title = '', displayValues = [], rawValues = [] }, tabOrder = 0) {
-    const layout = detectLayout(displayValues);
-    if (!layout) return { isTimesheet: false, title };
-
-    const { headerRow, colStart, totalCell } = layout;
-    const titleMonth = parseMonthFromTitle(title);
+  // ---- Parse Full Single-Sheet Workbook ----
+  function parseWorkbook({ dailyDisplay = [], dailyRaw = [], dropdownDisplay = [], userEmail = '', spreadsheetTitle = '' } = {}) {
+    const config = parseDropdownValues(dropdownDisplay);
     const entries = [];
-    const monthCounts = new Map();
-    const maxRows = Math.max(displayValues.length, rawValues.length);
+    const ticketMap = new Map();
+    const maxR = Math.max(dailyDisplay.length, dailyRaw.length);
 
-    for (let r = headerRow + 1; r < maxRows; r++) {
-      const dRow = displayValues[r] || [];
-      const vRow = rawValues[r] || [];
-      const sliceD = COLS.map((_, i) => str(dRow[colStart + i] ?? ''));
-      if (sliceD.every(cell => trim(cell) === '')) continue;
-      // Skip accidental repeated header or total footer lines
-      if (norm(sliceD[0]) === 'date' && norm(sliceD[1]) === 'project') continue;
-      if (!trim(sliceD[0]) && !trim(sliceD[1]) && !trim(sliceD[2]) && norm(sliceD[5]).includes('total')) continue;
+    for (let r = 1; r < maxR; r++) {
+      const d = dailyDisplay[r] || [];
+      const v = dailyRaw[r] || [];
+      const cells14 = HEADERS.map((_, i) => str(d[i] ?? ''));
+      if (cells14.every(c => trim(c) === '')) continue;
+      if (norm(cells14[0]) === 'entry id' && norm(cells14[1]) === 'date') continue;
 
-      const iso = parseDate(sliceD[0], vRow[colStart]);
-      const ym = iso ? iso.slice(0, 7) : titleMonth;
-      if (iso) monthCounts.set(iso.slice(0, 7), (monthCounts.get(iso.slice(0, 7)) || 0) + 1);
+      const entry_id = trim(cells14[0]) || `ROW-${r + 1}`;
+      const date = parseDate(cells14[1], v[1]);
+      const month = date ? date.slice(0, 7) : '';
+      const client = trim(cells14[3]) || config.clients.find(c => c.is_default)?.name || 'Default';
+      const ticket = trim(cells14[4]).toUpperCase() || 'UNASSIGNED';
+      const title = trim(cells14[5]);
+      const module = trim(cells14[6]);
+      const description = trim(cells14[7]);
+      const fromMins = parseTimeMinutes(cells14[8]);
+      const toMins = parseTimeMinutes(cells14[9]);
+      const hours = parseHours(cells14[10], v[10]);
+      const status = trim(cells14[11]) || 'In Progress';
+      const status_state = classifyStatus(status);
+      const remark = trim(cells14[12]);
+      const updated_at = trim(cells14[13]);
 
-      const hours = parseHours(sliceD[5], vRow[colStart + 5]);
-      const startMins = parseTimeMinutes(sliceD[3]);
-      const endMins = parseTimeMinutes(sliceD[4]);
-      const project = trim(sliceD[1]);
-      const description = trim(sliceD[2]);
-      const statusRaw = trim(sliceD[6]);
-      const remark = trim(sliceD[7]);
-
-      entries.push({
-        id: `${sheetId || title}:${r + 1}`,
-        sheet_id: sheetId,
-        sheet_name: title,
-        tab_order: tabOrder,
-        sheet_row: r + 1,      // 1-based Google Sheets row number
-        col_start: colStart + 1, // 1-based column (2 = Col B)
-        date: iso,
-        date_raw: trim(sliceD[0]),
-        month: ym || '',
-        project,
-        topic: extractTopic(project, description),
+      const entry = {
+        id: entry_id,
+        entry_id,
+        sheet_row: r + 1,
+        date,
+        date_raw: trim(cells14[1]),
+        month,
+        month_tag: date ? monthTag(date) : trim(cells14[2]),
+        client,
+        ticket,
+        title,
+        module,
         description,
-        start_time: trim(sliceD[3]),
-        end_time: trim(sliceD[4]),
-        start_mins: startMins,
-        end_mins: endMins,
+        from_time: fromMins !== null ? formatTime24(fromMins) : trim(cells14[8]),
+        to_time: toMins !== null ? formatTime24(toMins) : trim(cells14[9]),
+        from_display: fromMins !== null ? formatTime12(fromMins) : trim(cells14[8]),
+        to_display: toMins !== null ? formatTime12(toMins) : trim(cells14[9]),
         hours: hours ?? 0,
         hours_logged: hours !== null,
-        status: normalizeStatusLabel(statusRaw),
-        status_state: classifyStatus(statusRaw),
+        status,
+        status_state,
         remark,
-        signature: rowSignature(sliceD)
-      });
+        updated_at,
+        signature: rowSignature(cells14)
+      };
+      entries.push(entry);
     }
 
-    // Dominant month if title had no explicit month (e.g. "Timesheet" tab = 2026-06)
-    let tabMonth = titleMonth;
-    if (!tabMonth && monthCounts.size) {
-      tabMonth = [...monthCounts.entries()].sort((a, b) => b[1] - a[1])[0][0];
-    }
+    // Chronological ascending order (stable by sheet_row)
+    entries.sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.sheet_row - b.sheet_row);
+
+    // Build Ticket rollup index & Month rollup index in a single O(N) pass
+    const monthMap = new Map();
     for (const e of entries) {
-      e.sheet_month = tabMonth;
-      if (!e.month) e.month = tabMonth;
-      e.date_invalid = Boolean(!e.date && e.date_raw);
-      e.date_mismatch = Boolean(e.date && tabMonth && e.date.slice(0, 7) !== tabMonth);
-      // Unparsed date typos (e.g. "26.209.2026" inside Sept 2026 tab) stay scoped to their tab's month so hours never vanish.
-      e.sort_date = e.date || (tabMonth ? `${tabMonth}-28` : '');
-    }
-
-    const sheetTotalRaw = totalCell ? (rawValues[totalCell.row]?.[totalCell.col] ?? displayValues[totalCell.row]?.[totalCell.col]) : null;
-    const sheetTotal = sheetTotalRaw !== '' && sheetTotalRaw != null && Number.isFinite(Number(sheetTotalRaw)) ? round2(Number(sheetTotalRaw)) : null;
-    const computedHours = round2(entries.reduce((s, e) => s + (e.hours || 0), 0));
-    const daysWorked = new Set(entries.filter(e => e.date && e.hours > 0).map(e => e.date)).size;
-
-    return {
-      isTimesheet: true,
-      tab: {
-        sheet_id: sheetId,
-        sheet_name: title,
-        month: tabMonth,
-        month_label: tabMonth ? monthLabel(tabMonth) : trim(title),
-        header_row: headerRow + 1,
-        col_start: colStart + 1,
-        entries_count: entries.length,
-        hours: computedHours,
-        sheet_total: sheetTotal,
-        total_mismatch: sheetTotal !== null && Math.abs(sheetTotal - computedHours) > 0.01,
-        days_worked: daysWorked,
-        last_sheet_row: entries.length ? entries[entries.length - 1].sheet_row : headerRow + 1
-      },
-      entries
-    };
-  }
-
-  function parseWorkbook(sheets, { userEmail = '', spreadsheetTitle = '' } = {}) {
-    const tabs = [], entries = [], ignoredTabs = [];
-    sheets.forEach((sh, idx) => {
-      const res = parseSheet(sh, idx);
-      if (!res.isTimesheet) {
-        ignoredTabs.push(sh.title);
-        return;
+      let t = ticketMap.get(e.ticket);
+      if (!t) {
+        ticketMap.set(e.ticket, t = {
+          ticket: e.ticket, title: e.title, client: e.client, module: e.module,
+          status: e.status, status_state: e.status_state,
+          hours: 0, entries: 0, days: new Set(), months: new Set(),
+          first_date: '', last_date: ''
+        });
       }
-      tabs.push(res.tab);
-      for (const e of res.entries) entries.push(e);
-    });
+      if (e.title) t.title = e.title;
+      if (e.module) t.module = e.module;
+      if (e.client) t.client = e.client;
+      if (e.status) { t.status = e.status; t.status_state = e.status_state; }
+      t.hours = round2(t.hours + (e.hours || 0));
+      t.entries++;
+      if (e.date && e.hours > 0) t.days.add(e.date);
+      if (e.month) t.months.add(e.month);
+      if (e.date && (!t.first_date || e.date < t.first_date)) t.first_date = e.date;
+      if (e.date && e.date >= t.last_date) t.last_date = e.date;
 
-    // Sort tabs chronologically (preserving sheet order on ties)
-    tabs.sort((a, b) => (a.month || '0000-00').localeCompare(b.month || '0000-00') || a.sheet_name.localeCompare(b.sheet_name));
+      if (e.month) {
+        let m = monthMap.get(e.month);
+        if (!m) monthMap.set(e.month, m = { month: e.month, label: monthLabel(e.month), hours: 0, entries: 0, days: new Set(), tickets: new Set(), completed: 0 });
+        m.hours = round2(m.hours + (e.hours || 0));
+        m.entries++;
+        if (e.date && e.hours > 0) m.days.add(e.date);
+        m.tickets.add(e.ticket);
+        if (e.status_state === 'Done') m.completed++;
+      }
+    }
 
-    // Chronological ascending index + newest-first list
-    entries.sort((a, b) => {
-      const da = a.date || (a.month ? a.month + '-00' : '0000-00-00');
-      const db = b.date || (b.month ? b.month + '-00' : '0000-00-00');
-      if (da !== db) return da.localeCompare(db);
-      if (a.tab_order !== b.tab_order) return a.tab_order - b.tab_order;
-      return a.sheet_row - b.sheet_row;
-    });
+    const tickets = [...ticketMap.values()].map(t => ({
+      ...t, days_count: t.days.size, months_count: t.months.size
+    })).sort((a, b) => (b.last_date || '').localeCompare(a.last_date || '') || b.ticket.localeCompare(a.ticket, undefined, { numeric: true }));
 
-    const projects = [...new Map(entries.map(e => e.project).filter(Boolean).map(p => [norm(p), p])).values()].sort((a, b) => a.localeCompare(b));
-    const topics = [...new Map(entries.map(e => e.topic).filter(t => t && t !== 'General').map(t => [norm(t), t])).values()].sort((a, b) => a.localeCompare(b));
-    const statuses = [...new Map(['Completed', 'In Progress', 'Pending', 'On Hold', ...entries.map(e => e.status).filter(Boolean)].map(s => [norm(s), s])).values()];
+    const months = [...monthMap.values()].map(m => ({
+      month: m.month, label: m.label, hours: m.hours, entries: m.entries,
+      days_worked: m.days.size, tickets_worked: m.tickets.size, completed: m.completed
+    })).sort((a, b) => a.month.localeCompare(b.month));
 
-    // Cheap fingerprint for skip-unchanged background refreshes
-    let h = 2166136261 >>> 0;
+    // Attach live next_ticket preview to each client config
+    for (const c of config.clients) {
+      c.next_ticket = nextTicketNumber(c.name, config.clients, entries);
+    }
+
+    // Include any legacy statuses or modules present in entries so nothing disappears from filters
+    const stSet = new Map(config.statuses.map(s => [norm(s), s]));
+    const modSet = new Map(config.modules.map(m => [norm(m), m]));
     for (const e of entries) {
-      const sig = e.id + e.signature;
-      for (let i = 0; i < sig.length; i += 3) h = Math.imul(h ^ sig.charCodeAt(i), 16777619) >>> 0;
+      if (e.status && !stSet.has(norm(e.status))) stSet.set(norm(e.status), e.status);
+      if (e.module && !modSet.has(norm(e.module))) modSet.set(norm(e.module), e.module);
     }
 
     return {
-      spreadsheet_title: spreadsheetTitle || 'Timesheet Workbook',
+      spreadsheet_title: spreadsheetTitle || 'Client Activity & Ticket Tracker',
       user_email: userEmail || '',
       today: todayLocal(),
-      tabs,
-      ignored_tabs: ignoredTabs,
+      config,
+      clients: config.clients,
+      statuses: [...stSet.values()],
+      modules: [...modSet.values()],
+      settings: config.settings,
       entries,
-      projects,
-      topics,
-      statuses,
-      total_hours: round2(entries.reduce((s, e) => s + (e.hours || 0), 0)),
-      fingerprint: `${h.toString(36)}:${entries.length}:${tabs.length}`
+      tickets,
+      months,
+      total_hours: round2(entries.reduce((s, e) => s + (e.hours || 0), 0))
     };
   }
 
-  // Finds existing tab for YYYY-MM or tells backend which template tab to clone.
-  function resolveTargetTab(tabs, ym) {
-    if (!/^\d{4}-\d{2}$/.test(str(ym))) return tabs[tabs.length - 1] || null;
-    const exact = tabs.find(t => t.month === ym);
-    if (exact) return { exists: true, tab: exact, title: exact.sheet_name };
-    return {
-      exists: false,
-      tab: null,
-      title: canonicalTabTitle(ym),
-      template: tabs[tabs.length - 1] || null
-    };
-  }
-
-  // Validates and prepares an 8-cell row array [Date, Project, Description, Start, End, Hours, Status, Remark] for writing.
-  function prepareRow(input) {
+  // Validates and builds a 14-column row for "Daily Entries"
+  function prepareRow(input, { existingId = '', nowIso = new Date().toISOString() } = {}) {
     const iso = parseDate(input.date);
-    if (!iso) throw new Error('Enter a valid work date.');
-    const project = trim(input.project);
+    if (!iso) throw new Error('Select a valid work date.');
+    const client = trim(input.client);
+    if (!client) throw new Error('Select a client.');
+    const ticket = trim(input.ticket).toUpperCase();
+    if (!ticket) throw new Error('Ticket number is required.');
+    const title = trim(input.title);
+    if (!title) throw new Error('Enter a ticket title / summary.');
+    const module = trim(input.module);
     const description = trim(input.description);
-    if (!project && !description) throw new Error('Enter a Project / Program or Description.');
-    if (project.length > 5000 || description.length > 32000) throw new Error('Text exceeds cell length limit.');
+    if (!description) throw new Error('Enter today’s work description.');
 
-    const startRaw = trim(input.start_time);
-    const endRaw = trim(input.end_time);
-    const startMins = startRaw ? parseTimeMinutes(startRaw) : null;
-    const endMins = endRaw ? parseTimeMinutes(endRaw) : null;
-    if (startRaw && startMins === null) throw new Error(`Invalid Start Time "${startRaw}" (use e.g. 9:30 AM or 14:00).`);
-    if (endRaw && endMins === null) throw new Error(`Invalid End Time "${endRaw}" (use e.g. 6:00 PM or 18:00).`);
+    const fromRaw = trim(input.from_time);
+    const toRaw = trim(input.to_time);
+    const fromMins = fromRaw ? parseTimeMinutes(fromRaw) : null;
+    const toMins = toRaw ? parseTimeMinutes(toRaw) : null;
+    if (fromRaw && fromMins === null) throw new Error(`Invalid From Time "${fromRaw}".`);
+    if (toRaw && toMins === null) throw new Error(`Invalid To Time "${toRaw}".`);
 
     let hours = input.hours === '' || input.hours == null ? null : Number(input.hours);
-    if (hours === null && startMins !== null && endMins !== null) {
-      hours = calcDurationHours(startRaw, endRaw);
+    if (hours === null && fromMins !== null && toMins !== null) {
+      hours = calcDurationHours(fromRaw, toRaw);
     }
     if (hours === null || !Number.isFinite(hours) || hours < 0 || hours > 24) {
-      throw new Error('Effort Hours must be between 0 and 24.');
+      throw new Error('Effort hours must be between 0 and 24.');
     }
     hours = round2(hours);
 
-    const status = trim(input.status);
+    const status = trim(input.status) || 'In Progress';
     const remark = trim(input.remark);
     const safe = s => (/^[=+@-]/.test(s) && s !== '-' ? "'" + s : s);
 
     return {
       iso,
       month: iso.slice(0, 7),
+      ticket,
+      client,
       cells: [
-        formatSheetDate(iso),
-        safe(project),
+        existingId || 'PENDING',
+        iso,
+        monthTag(iso),
+        safe(client),
+        safe(ticket),
+        safe(title),
+        safe(module),
         safe(description),
-        startMins !== null ? formatTime12(startMins) : safe(startRaw),
-        endMins !== null ? formatTime12(endMins) : safe(endRaw),
+        fromMins !== null ? formatTime24(fromMins) : safe(fromRaw),
+        toMins !== null ? formatTime24(toMins) : safe(toRaw),
         hours,
         safe(status),
-        safe(remark)
+        safe(remark),
+        nowIso
       ]
     };
   }
 
   return {
-    COLS, MONTHS_SHORT, str, trim, norm, round2, todayLocal,
-    parseDate, formatSheetDate, parseTimeMinutes, formatTime12, formatTime24,
-    calcDurationHours, parseHours, classifyStatus, extractTopic,
-    parseMonthFromTitle, canonicalTabTitle, monthLabel,
-    detectLayout, rowSignature, parseSheet, parseWorkbook,
-    resolveTargetTab, prepareRow
+    HEADERS, MAIN_SHEET, CONFIG_SHEET, MONTHS_SHORT, DEFAULT_STATUSES, DEFAULT_MODULES,
+    str, trim, norm, round2, todayLocal,
+    parseDate, monthTag, monthLabel,
+    parseTimeMinutes, formatTime24, formatTime12, toTimeInput, calcDurationHours, parseHours,
+    classifyStatus, parseSeed, formatTicketNo, nextTicketNumber, nextEntryId, rowSignature,
+    parseDropdownValues, serializeDropdownValues, parseWorkbook, prepareRow
   };
 })();
 

@@ -1,54 +1,78 @@
 /**
- * Daily Timesheet & Activity Tracker — Google Sheets Add-on Backend (Code.gs)
+ * @OnlyCurrentDoc
+ * Client Ticket & Daily Activity Tracker (V2.0) — Google Sheets Add-on Backend (Code.gs)
+ *
+ * Architecture:
+ *   1. "Daily Entries"   — Single master worksheet holding ALL daily work entries across all months.
+ *   2. "Dropdown Values" — Client ticket number ranges (e.g. Ramachandran -> RTC001), Statuses, Modules, Time defaults.
  *
  * Setup (2 minutes, zero Google Cloud / OAuth project needed):
- * 1. In your Google Sheet, click Extensions → Apps Script.
- * 2. Copy Code.gs into Code.gs, and add Bridge.html (or App.html for self-contained mode).
- * 3. Save and reload your Google Sheet — "⏱ Timesheet Tracker" appears in the top menu bar.
+ *   1. In your Google Sheet, click Extensions → Apps Script.
+ *   2. Paste this file into Code.gs.
+ *   3. Click "+" → HTML → name it "App" (creates App.html) and paste apps-script/App.html.
+ *      (Optional: add Bridge.html as "Bridge" if hosting live auto-updates from GitHub Pages.)
+ *   4. Save (Ctrl+S) and refresh your Google Sheet — "⏱ Ticket & Activity Tracker" appears in the top menu bar.
  */
 
-// Live GitHub Pages UI URL (used automatically once /google-sheets/ is published on main).
 var LIVE_APP_URL = 'https://jaikrishnan1997.github.io/activity-tracker-addin/google-sheets/index.html';
 
-// Set to false once LIVE_APP_URL is published on GitHub Pages main branch if you want Bridge.html iframe auto-updates.
-// When App.html is included in Apps Script, setting true (or automatic fallback) serves the UI directly with zero external fetch.
-var PREFER_EMBEDDED_HTML = false;
+// True = instant 0ms launch from embedded App.html inside Apps Script (recommended for UAT & self-contained sheets).
+// Set to false after /google-sheets/ is merged to GitHub Pages main if you want live iframe auto-updates via Bridge.html.
+var PREFER_EMBEDDED_HTML = true;
 
-var MONTHS_SHORT_ = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-var MONTH_MAP_ = {
-  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5,
-  jun: 6, june: 6, jul: 7, july: 7, aug: 8, augest: 8, august: 8,
-  sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12
-};
+var MAIN_SHEET_ = 'Daily Entries';
+var CONFIG_SHEET_ = 'Dropdown Values';
+
+var MAIN_HEADERS_ = [
+  'Entry ID', 'Date', 'Month', 'Client', 'Ticket Number', 'Ticket Title', 'Module',
+  'Work Description', 'From Time', 'To Time', 'Effort Hours', 'Status', 'Remark', 'Updated At'
+];
+
+var ROW_FORMATS_ = [['@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '0.00', '@', '@', '@']];
+
+var DEFAULT_CONFIG_ROWS_ = [
+  ['Client Name', 'Number Range Start', 'Last Ticket Number', 'Default Client', '', 'Status', 'Module', '', 'Setting', 'Value'],
+  ['Ramachandran', 'RTC001', '', 'Yes', '', 'In Progress', 'ABAP', '', 'Default Morning Start', '09:30'],
+  ['', '', '', '', '', 'Completed', 'MM', '', 'Default Evening End', '18:00'],
+  ['', '', '', '', '', 'UAT', 'SD', '', '', ''],
+  ['', '', '', '', '', 'Testing', 'FICO', '', '', ''],
+  ['', '', '', '', '', 'On Hold', 'PP', '', '', ''],
+  ['', '', '', '', '', 'Pending Client', 'QM', '', '', ''],
+  ['', '', '', '', '', 'Moved to PRD', 'UI5 / Fiori', '', '', ''],
+  ['', '', '', '', '', 'Cancelled', 'API / OData', '', '', ''],
+  ['', '', '', '', '', '', 'Smartform / Adobe', '', '', ''],
+  ['', '', '', '', '', '', 'RAP / CDS', '', '', ''],
+  ['', '', '', '', '', '', 'Workflow', '', '', '']
+];
 
 function onOpen() {
   SpreadsheetApp.getUi()
-    .createMenu('⏱ Timesheet Tracker')
+    .createMenu('⏱ Ticket & Activity Tracker')
     .addItem('Open Full-Screen Tracker', 'openFullScreenTracker')
     .addItem('Open Compact Sidebar', 'openSidebarTracker')
     .addSeparator()
-    .addItem('Create Current Month Tab (if missing)', 'ensureCurrentMonthMenu')
+    .addItem('Initialize Required Sheets (if missing)', 'initSheetsMenu')
     .addToUi();
 }
 
 function doGet() {
   return buildUiHtml_('webapp')
-    .setTitle('Daily Timesheet Tracker')
+    .setTitle('Client Ticket & Activity Tracker')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 function openFullScreenTracker() {
   var html = buildUiHtml_('modal').setWidth(1280).setHeight(840);
-  SpreadsheetApp.getUi().showModalDialog(html, 'Daily Timesheet & Effort Tracker');
+  SpreadsheetApp.getUi().showModalDialog(html, 'Client Ticket & Daily Activity Tracker');
 }
 
 function openSidebarTracker() {
-  var html = buildUiHtml_('sidebar').setTitle('Timesheet Tracker');
+  var html = buildUiHtml_('sidebar').setTitle('Ticket & Activity Tracker');
   SpreadsheetApp.getUi().showSidebar(html);
 }
 
 function buildUiHtml_(surface) {
-  if (!PREFER_EMBEDDED_HTML) {
+  if (!PREFER_EMBEDDED_HTML && hasHtmlFile_('Bridge')) {
     try {
       var tpl = HtmlService.createTemplateFromFile('Bridge');
       tpl.liveUrl = LIVE_APP_URL;
@@ -57,7 +81,17 @@ function buildUiHtml_(surface) {
       return tpl.evaluate();
     } catch (e) { /* fall through to App.html */ }
   }
-  return HtmlService.createHtmlOutputFromFile('App');
+  if (hasHtmlFile_('App')) {
+    return HtmlService.createHtmlOutputFromFile('App');
+  }
+  if (hasHtmlFile_('Bridge')) {
+    var fallbackTpl = HtmlService.createTemplateFromFile('Bridge');
+    fallbackTpl.liveUrl = LIVE_APP_URL;
+    fallbackTpl.surface = surface || 'modal';
+    fallbackTpl.hasEmbeddedFallback = false;
+    return fallbackTpl.evaluate();
+  }
+  throw new Error('Missing App.html in Apps Script project. Add App.html and save.');
 }
 
 function hasHtmlFile_(name) {
@@ -65,34 +99,45 @@ function hasHtmlFile_(name) {
   catch (e) { return false; }
 }
 
-function ensureCurrentMonthMenu() {
-  var now = new Date();
-  var ym = Utilities.formatDate(now, SpreadsheetApp.getActive().getSpreadsheetTimeZone() || 'Asia/Calcutta', 'yyyy-MM');
-  var res = gsheetsApi({ op: 'ensureMonthTab', payload: { month: ym } });
-  SpreadsheetApp.getUi().alert(res.ok ? ('Ready: ' + res.data.sheet_name) : ('Error: ' + res.error));
+function initSheetsMenu() {
+  var res = gsheetsApi({ op: 'initSheets', payload: {} });
+  SpreadsheetApp.getUi().alert(
+    res.ok
+      ? ('Ready! Sheets verified: "' + MAIN_SHEET_ + '" and "' + CONFIG_SHEET_ + '".')
+      : ('Error: ' + res.error)
+  );
 }
 
 /**
- * Unified RPC endpoint called by Bridge.html or App.html via google.script.run.gsheetsApi({ op, payload })
+ * Unified RPC endpoint called by App.html or Bridge.html via google.script.run.gsheetsApi({ op, payload })
  */
 function gsheetsApi(request) {
   try {
     var op = request && request.op ? String(request.op) : 'read';
     var payload = (request && request.payload) || {};
-    if (op === 'read') return { ok: true, data: readWorkbook_() };
     if (op === 'openExpanded') { openFullScreenTracker(); return { ok: true, data: { opened: true } }; }
     if (op === 'loadEmbeddedApp') {
       return { ok: true, data: HtmlService.createHtmlOutputFromFile('App').getContent() };
     }
+    if (op === 'downloadNotify') {
+      SpreadsheetApp.getActiveSpreadsheet().toast('Downloaded ' + (payload.filename || 'report.xlsx'), 'Report Exported', 4);
+      return { ok: true, data: { notified: true } };
+    }
 
     var lock = LockService.getDocumentLock();
-    lock.waitLock(20000);
+    lock.waitLock(25000);
     try {
+      var ss = SpreadsheetApp.getActiveSpreadsheet();
+      ensureSheets_(ss);
+      if (op === 'read' || op === 'initSheets') {
+        SpreadsheetApp.flush();
+        return { ok: true, data: readWorkbook_(ss) };
+      }
       var out;
-      if (op === 'saveEntry') out = saveEntry_(payload);
-      else if (op === 'saveBatch') out = saveBatch_(payload);
-      else if (op === 'deleteEntry') out = deleteEntry_(payload);
-      else if (op === 'ensureMonthTab') out = ensureMonthTabOp_(payload);
+      if (op === 'saveEntry') out = saveEntry_(ss, payload);
+      else if (op === 'saveBatch') out = saveBatch_(ss, payload);
+      else if (op === 'deleteEntry') out = deleteEntry_(ss, payload);
+      else if (op === 'saveConfig') out = saveConfig_(ss, payload);
       else throw new Error('Unsupported operation: ' + op);
       SpreadsheetApp.flush();
       return { ok: true, data: out };
@@ -104,274 +149,374 @@ function gsheetsApi(request) {
   }
 }
 
-function readWorkbook_() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheets = ss.getSheets();
-  var out = [];
-  for (var i = 0; i < sheets.length; i++) {
-    var sh = sheets[i];
-    var lastRow = sh.getLastRow(), lastCol = Math.min(14, Math.max(9, sh.getLastColumn()));
-    if (lastRow < 1) {
-      out.push({ sheetId: sh.getSheetId(), title: sh.getName(), displayValues: [], rawValues: [] });
-      continue;
-    }
-    var range = sh.getRange(1, 1, lastRow, lastCol);
-    // Display values avoid Apps Script 1899-12-30 LMT time offsets; raw numbers give exact Effort Hours.
-    var disp = range.getDisplayValues();
-    var raw = range.getValues();
-    var cleanRaw = [];
-    for (var r = 0; r < raw.length; r++) {
-      var row = [];
-      for (var c = 0; c < raw[r].length; c++) {
-        var v = raw[r][c];
-        row.push(typeof v === 'number' ? v : disp[r][c]);
-      }
-      cleanRaw.push(row);
-    }
-    out.push({
-      sheetId: sh.getSheetId(),
-      title: sh.getName(),
-      displayValues: disp,
-      rawValues: cleanRaw
-    });
+function ensureSheets_(ss) {
+  var main = ss.getSheetByName(MAIN_SHEET_);
+  var cfg = ss.getSheetByName(CONFIG_SHEET_);
+  var created = false;
+
+  if (!cfg) {
+    cfg = ss.insertSheet(CONFIG_SHEET_);
+    cfg.getRange(1, 1, DEFAULT_CONFIG_ROWS_.length, 10).setValues(DEFAULT_CONFIG_ROWS_);
+    cfg.setFrozenRows(1);
+    cfg.getRange(1, 1, 1, 10)
+      .setBackground('#17365d')
+      .setFontColor('#ffffff')
+      .setFontWeight('bold');
+    created = true;
   }
+
+  if (!main) {
+    main = ss.insertSheet(MAIN_SHEET_, 0);
+    main.getRange(1, 1, 1, 14).setValues([MAIN_HEADERS_]);
+    main.setFrozenRows(1);
+    main.getRange(1, 1, 1, 14)
+      .setBackground('#103128')
+      .setFontColor('#ffffff')
+      .setFontWeight('bold');
+    var widths = [95, 105, 90, 130, 110, 230, 125, 340, 90, 90, 95, 120, 180, 155];
+    for (var w = 0; w < widths.length; w++) main.setColumnWidth(w + 1, widths[w]);
+    created = true;
+  } else if (main.getLastRow() < 1) {
+    main.getRange(1, 1, 1, 14).setValues([MAIN_HEADERS_]);
+    main.setFrozenRows(1);
+  }
+
+  if (created) applyDropdownValidations_(main, cfg);
+  return { main: main, cfg: cfg };
+}
+
+function applyDropdownValidations_(main, cfg) {
+  try {
+    var cfgRows = Math.max(2, cfg.getLastRow());
+    var modRule = SpreadsheetApp.newDataValidation()
+      .requireValueInRange(cfg.getRange(2, 7, cfgRows, 1), true)
+      .setAllowInvalid(true)
+      .build();
+    var stRule = SpreadsheetApp.newDataValidation()
+      .requireValueInRange(cfg.getRange(2, 6, cfgRows, 1), true)
+      .setAllowInvalid(true)
+      .build();
+    var maxValRows = Math.max(1000, main.getMaxRows() - 1);
+    main.getRange(2, 7, maxValRows, 1).setDataValidation(modRule);
+    main.getRange(2, 12, maxValRows, 1).setDataValidation(stRule);
+  } catch (e) { /* non-fatal if validation range is custom */ }
+}
+
+function readWorkbook_(ss) {
+  var main = ss.getSheetByName(MAIN_SHEET_);
+  var cfg = ss.getSheetByName(CONFIG_SHEET_);
+  var mRows = main ? main.getLastRow() : 0;
+  var dailyDisplay = [], dailyRaw = [];
+  if (main && mRows >= 1) {
+    var mRange = main.getRange(1, 1, mRows, 14);
+    dailyDisplay = mRange.getDisplayValues();
+    var rawVals = mRange.getValues();
+    dailyRaw = new Array(rawVals.length);
+    for (var r = 0; r < rawVals.length; r++) {
+      var row = new Array(14);
+      for (var c = 0; c < 14; c++) {
+        var v = rawVals[r][c];
+        row[c] = (typeof v === 'number' && isFinite(v)) ? v : null;
+      }
+      dailyRaw[r] = row;
+    }
+  }
+  var cRows = cfg ? cfg.getLastRow() : 0;
+  var dropdownDisplay = (cfg && cRows >= 1)
+    ? cfg.getRange(1, 1, cRows, Math.max(10, Math.min(12, cfg.getLastColumn()))).getDisplayValues()
+    : DEFAULT_CONFIG_ROWS_;
+
   var email = '';
   try { email = Session.getActiveUser().getEmail() || ''; } catch (e) {}
+
   return {
     spreadsheetTitle: ss.getName(),
     userEmail: email,
-    sheets: out
+    dailyDisplay: dailyDisplay,
+    dailyRaw: dailyRaw,
+    dropdownDisplay: dropdownDisplay
   };
 }
 
-function norm_(v) { return String(v == null ? '' : v).trim().toLowerCase(); }
-function trim_(v) { return String(v == null ? '' : v).trim(); }
-function sig8_(cells) { return JSON.stringify(cells.map(function(c) { return trim_(c); })); }
+function trim_(v) { return v == null ? '' : String(v).replace(/^\s+|\s+$/g, ''); }
+function norm_(v) { return trim_(v).toLowerCase(); }
 
-function detectSheetLayout_(sh) {
-  var maxR = Math.min(10, Math.max(5, sh.getLastRow()));
-  var maxC = Math.min(12, Math.max(9, sh.getLastColumn()));
-  if (maxR < 1 || maxC < 6) return null;
-  var disp = sh.getRange(1, 1, maxR, maxC).getDisplayValues();
-  for (var r = 0; r < disp.length; r++) {
-    for (var c = 0; c <= Math.min(4, disp[r].length - 6); c++) {
-      if (norm_(disp[r][c]) === 'date' && norm_(disp[r][c + 1]) === 'project' &&
-          norm_(disp[r][c + 2]) === 'description' && norm_(disp[r][c + 3]).indexOf('start') === 0 &&
-          norm_(disp[r][c + 4]).indexOf('end') === 0 && norm_(disp[r][c + 5]).indexOf('effort') >= 0) {
-        return { headerRow1: r + 1, colStart1: c + 1 };
-      }
-    }
+function rowSignature_(cells) {
+  var arr = [];
+  for (var i = 0; i < 13; i++) arr.push(trim_(cells[i]));
+  return JSON.stringify(arr);
+}
+
+function parseSeed_(seedStr) {
+  var t = trim_(seedStr).toUpperCase() || 'RTC001';
+  var m = t.match(/^([A-Z][A-Z0-9_-]*?)(\d+)$/);
+  if (!m) {
+    var p = t.replace(/[^A-Z0-9_-]/g, '') || 'TKT';
+    return { prefix: p, pad: 3, start: 1, seed: p + '001' };
   }
-  return null;
+  return { prefix: m[1], pad: m[2].length, start: Math.max(1, Number(m[2])), seed: t };
 }
 
-function parseTitleMonth_(title) {
-  var m = norm_(title).match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:est|ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b[\s\-_.,']*(\d{4}|\d{2})\b/i);
-  if (!m) return '';
-  var mo = MONTH_MAP_[m[1].toLowerCase()];
-  var yr = m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2]);
-  return mo ? (yr + '-' + (mo < 10 ? '0' + mo : mo)) : '';
+function formatTicketNo_(prefix, num, pad) {
+  var s = String(num);
+  while (s.length < pad) s = '0' + s;
+  return prefix + s;
 }
 
-function findOrCreateMonthSheet_(ss, ym) {
-  var sheets = ss.getSheets();
-  var lastTimesheet = null;
-  for (var i = 0; i < sheets.length; i++) {
-    var sh = sheets[i];
-    var lay = detectSheetLayout_(sh);
-    if (!lay) continue;
-    lastTimesheet = { sheet: sh, layout: lay };
-    var tMonth = parseTitleMonth_(sh.getName());
-    if (tMonth === ym) return { sheet: sh, layout: lay, created: false };
-    // Check un-suffixed "Timesheet" tab if its rows belong to ym
-    if (!tMonth && sh.getLastRow() > lay.headerRow1) {
-      var sample = sh.getRange(lay.headerRow1 + 1, lay.colStart1, Math.min(8, sh.getLastRow() - lay.headerRow1), 1).getDisplayValues();
-      for (var k = 0; k < sample.length; k++) {
-        var s = trim_(sample[k][0]);
-        if (s.indexOf(ym) === 0 || s.slice(-7).replace(/[.\-/]/g, '-') === ym.slice(5, 7) + '-' + ym.slice(0, 4)) {
-          return { sheet: sh, layout: lay, created: false };
+function pad4_(num) {
+  var s = String(num);
+  while (s.length < 4) s = '0' + s;
+  return s;
+}
+
+/**
+ * Reads current max Entry ID and Client Ticket numbers inside the document lock
+ * so concurrent saves never allocate duplicate ENT-#### or RTC### numbers.
+ */
+function loadAllocator_(main, cfg) {
+  var mRows = main.getLastRow();
+  var disp = mRows >= 2 ? main.getRange(2, 1, mRows - 1, 5).getDisplayValues() : [];
+  var maxEnt = 0;
+  var existingTickets = [];
+  for (var i = 0; i < disp.length; i++) {
+    var eid = trim_(disp[i][0]);
+    var em = eid.match(/^ENT-(\d+)$/i);
+    if (em) maxEnt = Math.max(maxEnt, Number(em[1]));
+    var tkt = trim_(disp[i][4]);
+    if (tkt) existingTickets.push(tkt);
+  }
+
+  var cRows = Math.max(1, cfg.getLastRow());
+  var cfgDisp = cRows >= 2 ? cfg.getRange(2, 1, cRows - 1, 4).getDisplayValues() : [];
+  var clients = [];
+  for (var r = 0; r < cfgDisp.length; r++) {
+    var name = trim_(cfgDisp[r][0]);
+    if (!name) continue;
+    clients.push({
+      cfgRow: r + 2,
+      name: name,
+      seed: parseSeed_(cfgDisp[r][1] || 'RTC001'),
+      last: trim_(cfgDisp[r][2]),
+      dirtyLast: false
+    });
+  }
+
+  return {
+    nextEntryId: function() {
+      maxEnt += 1;
+      return 'ENT-' + pad4_(maxEnt);
+    },
+    allocateTicket: function(clientName, requestedTicket, isNewTicket) {
+      var cObj = null;
+      for (var k = 0; k < clients.length; k++) {
+        if (norm_(clients[k].name) === norm_(clientName)) { cObj = clients[k]; break; }
+      }
+      if (!cObj && clients.length) cObj = clients[0];
+      if (!cObj) {
+        cObj = { cfgRow: 0, name: clientName || 'Default', seed: parseSeed_('RTC001'), last: '', dirtyLast: false };
+        clients.push(cObj);
+      }
+
+      var prefix = cObj.seed.prefix, pad = cObj.seed.pad, start = cObj.seed.start;
+      var esc = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      var re = new RegExp('^' + esc + '(\\d+)$', 'i');
+      var maxFound = 0;
+      if (cObj.last) {
+        var lm = cObj.last.match(re);
+        if (lm) maxFound = Math.max(maxFound, Number(lm[1]));
+      }
+      for (var t = 0; t < existingTickets.length; t++) {
+        var tm = existingTickets[t].match(re);
+        if (tm) maxFound = Math.max(maxFound, Number(tm[1]));
+      }
+
+      var finalTicket = trim_(requestedTicket).toUpperCase();
+      if (isNewTicket || !finalTicket) {
+        var nextNum = maxFound === 0 ? start : Math.max(start, maxFound + 1);
+        finalTicket = formatTicketNo_(prefix, nextNum, pad);
+        existingTickets.push(finalTicket);
+        cObj.last = finalTicket;
+        cObj.dirtyLast = true;
+      } else {
+        var rm = finalTicket.match(re);
+        if (rm && Number(rm[1]) > maxFound) {
+          existingTickets.push(finalTicket);
+          cObj.last = finalTicket;
+          cObj.dirtyLast = true;
+        }
+      }
+      return finalTicket;
+    },
+    flushClients: function() {
+      for (var k = 0; k < clients.length; k++) {
+        var c = clients[k];
+        if (c.dirtyLast && c.cfgRow >= 2) {
+          cfg.getRange(c.cfgRow, 3).setNumberFormat('@').setValue(c.last);
         }
       }
     }
+  };
+}
+
+function verifyExistingRow_(main, row1, expectedEntryId, expectedSig) {
+  if (!row1 || row1 < 2 || row1 > main.getLastRow()) {
+    throw new Error('Target row ' + row1 + ' no longer exists. Click Refresh and retry.');
   }
-  // Create a new monthly tab cloned from the latest formatted timesheet tab (or build fresh header)
-  var parts = ym.split('-');
-  var title = 'Timesheet - ' + MONTHS_SHORT_[Number(parts[1]) - 1] + ' ' + parts[0];
-  var existingByName = ss.getSheetByName(title);
-  if (existingByName) {
-    var exLay = detectSheetLayout_(existingByName) || { headerRow1: 5, colStart1: 2 };
-    return { sheet: existingByName, layout: exLay, created: false };
+  var cur = main.getRange(row1, 1, 1, 14).getDisplayValues()[0];
+  if (expectedEntryId && trim_(cur[0]) && trim_(cur[0]) !== trim_(expectedEntryId)) {
+    throw new Error('Row ' + row1 + ' changed in Google Sheets (Entry ID mismatch). Click Refresh and retry.');
   }
-  if (lastTimesheet) {
-    var copy = lastTimesheet.sheet.copyTo(ss);
-    copy.setName(title);
-    ss.setActiveSheet(copy);
-    ss.moveActiveSheet(sheets.length + 1);
-    var lay2 = lastTimesheet.layout;
-    var clearCount = Math.max(45, copy.getLastRow() - lay2.headerRow1);
-    copy.getRange(lay2.headerRow1 + 1, lay2.colStart1, clearCount, 8).clearContent();
-    if (lay2.headerRow1 === 5) {
-      copy.getRange(3, lay2.colStart1 + 5).setFormula('=IFERROR(SUM(G6:G500), 0)');
+  if (expectedSig) {
+    var actualSig = rowSignature_(cur);
+    if (actualSig !== expectedSig) {
+      throw new Error('Row ' + row1 + ' was modified directly in Google Sheets. Click Refresh before saving.');
     }
-    return { sheet: copy, layout: lay2, created: true };
-  }
-  var fresh = ss.insertSheet(title);
-  fresh.getRange(2, 2).setValue('Daily Timesheet Tracker').setFontWeight('bold').setFontSize(13);
-  fresh.getRange(2, 7).setValue('Total Effort Hours').setFontWeight('bold');
-  fresh.getRange(3, 7).setFormula('=IFERROR(SUM(G6:G500), 0)').setNumberFormat('0.00').setFontWeight('bold');
-  var hdr = [['Date', 'Project', 'Description', 'Start Time', 'End Time', 'Effort Hours', 'Status', 'Remark']];
-  fresh.getRange(5, 2, 1, 8).setValues(hdr).setBackground('#356854').setFontColor('#FFFFFF').setFontWeight('bold');
-  return { sheet: fresh, layout: { headerRow1: 5, colStart1: 2 }, created: true };
-}
-
-function nextAppendRow_(sh, lay) {
-  var last = sh.getLastRow();
-  if (last <= lay.headerRow1) return lay.headerRow1 + 1;
-  var block = sh.getRange(lay.headerRow1 + 1, lay.colStart1, last - lay.headerRow1, 8).getDisplayValues();
-  for (var i = block.length - 1; i >= 0; i--) {
-    var hasAny = false;
-    for (var c = 0; c < 8; c++) { if (trim_(block[i][c]) !== '') { hasAny = true; break; } }
-    if (hasAny) return lay.headerRow1 + 2 + i;
-  }
-  return lay.headerRow1 + 1;
-}
-
-function ensureSumRange_(sh, lay, writtenRow1) {
-  if (lay.headerRow1 !== 5 || lay.colStart1 !== 2 || writtenRow1 < 48) return;
-  var f = sh.getRange(3, 7).getFormula();
-  var m = f && f.match(/SUM\(G6:G(\d+)\)/i);
-  if (m && Number(m[1]) < writtenRow1 + 50) {
-    sh.getRange(3, 7).setFormula('=IFERROR(SUM(G6:G' + Math.max(500, writtenRow1 + 200) + '), 0)');
   }
 }
 
-function writeRowCells_(sh, lay, row1, cells8) {
-  var r = sh.getRange(row1, lay.colStart1, 1, 8);
-  r.setValues([cells8]);
-  sh.getRange(row1, lay.colStart1 + 5).setNumberFormat('0.00');
-  ensureSumRange_(sh, lay, row1);
+function normalizeCells14_(cells, entryId, ticketNo) {
+  if (!Array.isArray(cells) || cells.length < 13) throw new Error('Invalid 14-column entry payload.');
+  var out = new Array(14);
+  for (var i = 0; i < 14; i++) out[i] = cells[i] == null ? '' : cells[i];
+  out[0] = entryId;
+  out[4] = ticketNo;
+  out[10] = Number(out[10]) || 0;
+  if (!out[13]) out[13] = new Date().toISOString();
+  return out;
 }
 
-function verifyRow_(sh, lay, row1, expectedSig) {
-  if (!expectedSig) return;
-  var live = sh.getRange(row1, lay.colStart1, 1, 8).getDisplayValues()[0];
-  if (sig8_(live) !== expectedSig) {
-    throw new Error('Row ' + row1 + ' on "' + sh.getName() + '" was modified in Google Sheets. Click Refresh and retry.');
+function nextMainAppendRow_(main) {
+  var last = main.getLastRow();
+  if (last < 2) return 2;
+  var vals = main.getRange(2, 1, last - 1, 5).getDisplayValues();
+  for (var i = vals.length - 1; i >= 0; i--) {
+    if (trim_(vals[i][0]) || trim_(vals[i][1]) || trim_(vals[i][4])) return i + 3;
   }
+  return 2;
 }
 
-function ensureMonthTabOp_(payload) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var res = findOrCreateMonthSheet_(ss, String(payload.month || ''));
-  return { sheet_name: res.sheet.getName(), created: res.created, workbook: readWorkbook_() };
-}
-
-function saveEntry_(payload) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var cells = payload.cells;
-  var month = String(payload.month || '');
-  if (!Array.isArray(cells) || cells.length !== 8 || !/^\d{4}-\d{2}$/.test(month)) {
-    throw new Error('Invalid timesheet entry payload.');
-  }
-
-  // Edit existing row
-  if (payload.mode === 'edit' && payload.sheet_name && payload.sheet_row) {
-    var srcSheet = ss.getSheetByName(payload.sheet_name);
-    if (!srcSheet) throw new Error('Worksheet "' + payload.sheet_name + '" not found.');
-    var srcLay = detectSheetLayout_(srcSheet);
-    if (!srcLay) throw new Error('Worksheet "' + payload.sheet_name + '" is not a timesheet tab.');
-    var row1 = Number(payload.sheet_row);
-    verifyRow_(srcSheet, srcLay, row1, payload.signature);
-
-    // Move across monthly tabs only if user explicitly changed month AND requested/confirmed tab move
-    var srcMonth = parseTitleMonth_(srcSheet.getName());
-    if (payload.move_month !== false && srcMonth && srcMonth !== month) {
-      var dst = findOrCreateMonthSheet_(ss, month);
-      if (dst.sheet.getName() !== srcSheet.getName()) {
-        var dstRow = nextAppendRow_(dst.sheet, dst.layout);
-        writeRowCells_(dst.sheet, dst.layout, dstRow, cells);
-        removeOrClearRow_(srcSheet, srcLay, row1);
-        return { saved_sheet: dst.sheet.getName(), saved_row: dstRow, moved: true, workbook: readWorkbook_() };
-      }
+function propagateTicketMeta_(main, ticketNo, newTitle, newModule) {
+  var last = main.getLastRow();
+  if (last < 2 || !ticketNo) return;
+  var range = main.getRange(2, 5, last - 1, 3); // E: Ticket, F: Title, G: Module
+  var vals = range.getDisplayValues();
+  var changed = false;
+  for (var i = 0; i < vals.length; i++) {
+    if (trim_(vals[i][0]).toUpperCase() === ticketNo) {
+      if (newTitle && vals[i][1] !== newTitle) { vals[i][1] = newTitle; changed = true; }
+      if (newModule && vals[i][2] !== newModule) { vals[i][2] = newModule; changed = true; }
     }
-    writeRowCells_(srcSheet, srcLay, row1, cells);
-    return { saved_sheet: srcSheet.getName(), saved_row: row1, moved: false, workbook: readWorkbook_() };
   }
-
-  // Add new row to matching monthly tab
-  var target = payload.target_sheet ? { sheet: ss.getSheetByName(payload.target_sheet) } : null;
-  var resolved = (target && target.sheet && detectSheetLayout_(target.sheet))
-    ? { sheet: target.sheet, layout: detectSheetLayout_(target.sheet) }
-    : findOrCreateMonthSheet_(ss, month);
-  var newRow = nextAppendRow_(resolved.sheet, resolved.layout);
-  writeRowCells_(resolved.sheet, resolved.layout, newRow, cells);
-  return { saved_sheet: resolved.sheet.getName(), saved_row: newRow, workbook: readWorkbook_() };
+  if (changed) range.setValues(vals);
 }
 
-function removeOrClearRow_(sh, lay, row1) {
-  // Keep minimum 30 formatted table rows intact so banded table & SUM(G6:G50) never collapse to #REF!
-  var dataRows = Math.max(0, sh.getLastRow() - lay.headerRow1);
-  if (dataRows > 30) {
-    sh.deleteRow(row1);
+function saveEntry_(ss, payload) {
+  var main = ss.getSheetByName(MAIN_SHEET_);
+  var cfg = ss.getSheetByName(CONFIG_SHEET_);
+  var alloc = loadAllocator_(main, cfg);
+  var mode = payload.mode === 'edit' ? 'edit' : 'add';
+  var row1, entryId, ticketNo;
+
+  if (mode === 'edit') {
+    row1 = Number(payload.sheet_row);
+    entryId = trim_(payload.entry_id) || trim_(payload.cells && payload.cells[0]);
+    verifyExistingRow_(main, row1, entryId, payload.signature);
+    ticketNo = alloc.allocateTicket(payload.client || payload.cells[3], payload.ticket || payload.cells[4], false);
+    var editRow = normalizeCells14_(payload.cells, entryId || ('ENT-' + pad4_(row1 - 1)), ticketNo);
+    main.getRange(row1, 1, 1, 14).setNumberFormats(ROW_FORMATS_).setValues([editRow]);
+    if (payload.propagate_ticket) {
+      propagateTicketMeta_(main, ticketNo, trim_(editRow[5]), trim_(editRow[6]));
+    }
   } else {
-    sh.getRange(row1, lay.colStart1, 1, 8).clearContent();
-    // Compact remaining rows upward inside the table block so no blank gap sits in the middle
-    var span = Math.max(1, sh.getLastRow() - lay.headerRow1);
-    var vals = sh.getRange(lay.headerRow1 + 1, lay.colStart1, span, 8).getValues();
-    var nonEmpty = vals.filter(function(r) {
-      for (var c = 0; c < 8; c++) { if (trim_(r[c]) !== '') return true; }
-      return false;
-    });
-    while (nonEmpty.length < span) nonEmpty.push(['', '', '', '', '', '', '', '']);
-    sh.getRange(lay.headerRow1 + 1, lay.colStart1, span, 8).setValues(nonEmpty);
+    entryId = alloc.nextEntryId();
+    ticketNo = alloc.allocateTicket(payload.client || payload.cells[3], payload.ticket || payload.cells[4], Boolean(payload.new_ticket));
+    var addRow = normalizeCells14_(payload.cells, entryId, ticketNo);
+    row1 = nextMainAppendRow_(main);
+    main.getRange(row1, 1, 1, 14).setNumberFormats(ROW_FORMATS_).setValues([addRow]);
   }
+
+  alloc.flushClients();
+  return {
+    entry_id: entryId,
+    ticket: ticketNo,
+    sheet_row: row1,
+    workbook: readWorkbook_(ss)
+  };
 }
 
-function deleteEntry_(payload) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sh = ss.getSheetByName(String(payload.sheet_name || ''));
-  if (!sh) throw new Error('Worksheet not found.');
-  var lay = detectSheetLayout_(sh);
-  if (!lay) throw new Error('Not a timesheet worksheet.');
-  var row1 = Number(payload.sheet_row);
-  verifyRow_(sh, lay, row1, payload.signature);
-  removeOrClearRow_(sh, lay, row1);
-  return { deleted_sheet: sh.getName(), deleted_row: row1, workbook: readWorkbook_() };
-}
-
-function saveBatch_(payload) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+function saveBatch_(ss, payload) {
+  var main = ss.getSheetByName(MAIN_SHEET_);
+  var cfg = ss.getSheetByName(CONFIG_SHEET_);
   var edits = Array.isArray(payload.edits) ? payload.edits : [];
-  if (!edits.length || edits.length > 200) throw new Error('Batch size must be 1 to 200 rows.');
+  if (!edits.length || edits.length > 300) throw new Error('Batch size must be between 1 and 300 rows.');
 
-  // First pass: verify ALL existing row signatures before mutating anything (all-or-nothing check)
-  var verified = [];
+  // Pass 1: verify ALL edited row signatures before mutating any row
   for (var i = 0; i < edits.length; i++) {
-    var item = edits[i];
-    if (item.mode === 'edit') {
-      var sh = ss.getSheetByName(item.sheet_name);
-      if (!sh) throw new Error('Sheet "' + item.sheet_name + '" not found.');
-      var lay = detectSheetLayout_(sh);
-      if (!lay) throw new Error('Sheet "' + item.sheet_name + '" is not a timesheet tab.');
-      verifyRow_(sh, lay, Number(item.sheet_row), item.signature);
-      verified.push({ item: item, sh: sh, lay: lay });
-    } else {
-      verified.push({ item: item, sh: null, lay: null });
+    var it = edits[i];
+    if (it.mode === 'edit') {
+      verifyExistingRow_(main, Number(it.sheet_row), it.entry_id, it.signature);
     }
   }
 
+  var alloc = loadAllocator_(main, cfg);
+  var toAppend = [];
   var saved = 0;
-  for (var j = 0; j < verified.length; j++) {
-    var v = verified[j], it = v.item;
-    if (it.mode === 'edit') {
-      writeRowCells_(v.sh, v.lay, Number(it.sheet_row), it.cells);
+
+  // Pass 2: apply edits in place & collect new rows for single batch append
+  for (var j = 0; j < edits.length; j++) {
+    var item = edits[j];
+    if (item.mode === 'edit') {
+      var r1 = Number(item.sheet_row);
+      var eid = trim_(item.entry_id) || trim_(item.cells && item.cells[0]);
+      var tkt = alloc.allocateTicket(item.client || item.cells[3], item.ticket || item.cells[4], false);
+      var rowEdit = normalizeCells14_(item.cells, eid, tkt);
+      main.getRange(r1, 1, 1, 14).setNumberFormats(ROW_FORMATS_).setValues([rowEdit]);
       saved++;
     } else {
-      var dst = findOrCreateMonthSheet_(ss, String(it.month));
-      var r1 = nextAppendRow_(dst.sheet, dst.layout);
-      writeRowCells_(dst.sheet, dst.layout, r1, it.cells);
+      var newId = alloc.nextEntryId();
+      var newTkt = alloc.allocateTicket(item.client || item.cells[3], item.ticket || item.cells[4], Boolean(item.new_ticket));
+      toAppend.push(normalizeCells14_(item.cells, newId, newTkt));
       saved++;
     }
   }
-  return { saved_count: saved, workbook: readWorkbook_() };
+
+  if (toAppend.length) {
+    var startRow = nextMainAppendRow_(main);
+    var fmts = [];
+    for (var f = 0; f < toAppend.length; f++) fmts.push(ROW_FORMATS_[0]);
+    main.getRange(startRow, 1, toAppend.length, 14).setNumberFormats(fmts).setValues(toAppend);
+  }
+
+  alloc.flushClients();
+  return { saved_count: saved, workbook: readWorkbook_(ss) };
+}
+
+function deleteEntry_(ss, payload) {
+  var main = ss.getSheetByName(MAIN_SHEET_);
+  var row1 = Number(payload.sheet_row);
+  verifyExistingRow_(main, row1, payload.entry_id, payload.signature);
+  main.deleteRow(row1);
+  return { deleted_row: row1, workbook: readWorkbook_(ss) };
+}
+
+function saveConfig_(ss, payload) {
+  var main = ss.getSheetByName(MAIN_SHEET_);
+  var cfg = ss.getSheetByName(CONFIG_SHEET_);
+  var rows2d = payload && Array.isArray(payload.rows2d) ? payload.rows2d : null;
+  if (!rows2d || rows2d.length < 2) throw new Error('Invalid Dropdown Values configuration.');
+
+  var lastR = cfg.getLastRow();
+  if (lastR > 1) cfg.getRange(2, 1, lastR - 1, 10).clearContent();
+  var fmtGrid = [];
+  for (var r = 0; r < rows2d.length; r++) {
+    fmtGrid.push(['@', '@', '@', '@', '@', '@', '@', '@', '@', '@']);
+  }
+  cfg.getRange(1, 1, rows2d.length, 10).setNumberFormats(fmtGrid).setValues(rows2d);
+  cfg.setFrozenRows(1);
+  cfg.getRange(1, 1, 1, 10)
+    .setBackground('#17365d')
+    .setFontColor('#ffffff')
+    .setFontWeight('bold');
+  applyDropdownValidations_(main, cfg);
+  return { saved: true, workbook: readWorkbook_(ss) };
 }

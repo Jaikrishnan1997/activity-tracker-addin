@@ -1,5 +1,5 @@
 'use strict';
-/* Client-side Google Sheets Bridge Adapter.
+/* Client-side Google Sheets Bridge Adapter (V2.0 — Single-Sheet Ticket & Daily Activity Architecture).
    Supports 3 transports transparently under one unified async API:
    1. Direct Google Apps Script HtmlService (`google.script.run.gsheetsApi`)
    2. Bridged GitHub Pages iframe (`window.parent.postMessage` <-> `Bridge.html` inside Google Sheets)
@@ -67,26 +67,53 @@ const GSheetsClient = (() => {
         window.parent.postMessage({ channel: CHANNEL, kind: 'request', token: bridgeToken, id, op, payload }, bridgeOrigin || '*');
       });
     }
-    return Promise.reject(new Error('Open this tracker from your Google Sheet menu (⏱ Timesheet Tracker → Open Tracker).'));
+    return Promise.reject(new Error('Open this tracker from your Google Sheet menu (⏱ Ticket & Activity Tracker → Open Full-Screen Tracker).'));
   }
 
-  async function read() {
-    const raw = await call('read');
-    if (raw && Array.isArray(raw.entries) && Array.isArray(raw.tabs)) return raw;
-    return TimesheetCore.parseWorkbook(raw.sheets || [], {
+  function hydrate(raw) {
+    if (!raw) return TimesheetCore.parseWorkbook({});
+    if (Array.isArray(raw.entries) && Array.isArray(raw.tickets) && Array.isArray(raw.clients)) return raw;
+    return TimesheetCore.parseWorkbook({
+      dailyDisplay: raw.dailyDisplay || [],
+      dailyRaw: raw.dailyRaw || [],
+      dropdownDisplay: raw.dropdownDisplay || [],
       userEmail: raw.userEmail || '',
       spreadsheetTitle: raw.spreadsheetTitle || ''
     });
   }
 
-  function saveEntry(entry) { return call('saveEntry', entry); }
-  function saveBatch(batch) { return call('saveBatch', batch); }
-  function deleteEntry(target) { return call('deleteEntry', target); }
-  function ensureMonthTab(ym) { return call('ensureMonthTab', { month: ym }); }
+  async function read() {
+    const raw = await call('read');
+    return hydrate(raw);
+  }
+
+  async function saveEntry(entry) {
+    const res = await call('saveEntry', entry);
+    if (res?.workbook) res.workbook = hydrate(res.workbook);
+    return res;
+  }
+
+  async function saveBatch(batch) {
+    const res = await call('saveBatch', batch);
+    if (res?.workbook) res.workbook = hydrate(res.workbook);
+    return res;
+  }
+
+  async function deleteEntry(target) {
+    const res = await call('deleteEntry', target);
+    if (res?.workbook) res.workbook = hydrate(res.workbook);
+    return res;
+  }
+
+  async function saveConfig(configPayload) {
+    const res = await call('saveConfig', configPayload);
+    if (res?.workbook) res.workbook = hydrate(res.workbook);
+    return res;
+  }
+
   function openExpanded() { return call('openExpanded', {}); }
 
   async function exportFile({ filename, base64 }) {
-    // Try normal browser Blob download first; if sandboxed iframe blocks download, delegate to parent bridge.
     try {
       const bin = atob(base64), bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -105,7 +132,7 @@ const GSheetsClient = (() => {
     }
   }
 
-  return { mode, call, read, saveEntry, saveBatch, deleteEntry, ensureMonthTab, openExpanded, exportFile };
+  return { mode, call, hydrate, read, saveEntry, saveBatch, deleteEntry, saveConfig, openExpanded, exportFile };
 })();
 
 globalThis.GSheetsClient = GSheetsClient;
