@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Daily Timesheet Tracker</title>
+  <style>
+    html,body{margin:0;padding:0;height:100%;overflow:hidden;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:#f2f5fa;color:#152336}
+    iframe{border:0;width:100%;height:100%;display:block}
+    .loader{position:fixed;inset:0;display:grid;place-items:center;background:#f2f5fa;z-index:10;text-align:center;padding:20px}
+    .loader.done{display:none}
+    .card{background:#fff;border:1px solid #dde5f0;border-radius:12px;padding:20px 24px;max-width:400px;box-shadow:0 6px 20px -8px rgba(15,39,68,.12)}
+    .card h3{margin:0 0 6px;font-size:16px;color:#0f2744}
+    .card p{margin:0;font-size:12.5px;color:#5e7087;line-height:1.5}
+  </style>
+</head>
+<body>
+  <div class="loader" id="loader">
+    <div class="card">
+      <h3 id="lTitle">Connecting to Google Sheet…</h3>
+      <p id="lSub">Loading Daily Timesheet Tracker interface.</p>
+    </div>
+  </div>
+  <iframe id="appFrame" allow="clipboard-read; clipboard-write" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups allow-modals"></iframe>
+  <script>
+    (function(){
+      var CHANNEL = 'gsheets-timesheet-v1';
+      var LIVE_URL = <?= JSON.stringify(liveUrl || '') ?>;
+      var SURFACE = <?= JSON.stringify(surface || 'modal') ?>;
+      var HAS_FALLBACK = <?= Boolean(hasEmbeddedFallback) ?>;
+      var TOKEN = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('tok-' + Math.random().toString(36).slice(2) + Date.now());
+      var frame = document.getElementById('appFrame');
+      var loader = document.getElementById('loader');
+      var liveOrigin = '';
+      try { liveOrigin = LIVE_URL ? new URL(LIVE_URL).origin : ''; } catch (e) {}
+
+      var connected = false;
+      function markConnected() {
+        connected = true;
+        loader.classList.add('done');
+      }
+
+      window.addEventListener('message', function(ev) {
+        var msg = ev.data;
+        if (!msg || msg.channel !== CHANNEL || msg.kind !== 'request') return;
+        if (msg.token && msg.token !== TOKEN) return;
+        if (liveOrigin && ev.origin !== 'null' && ev.origin !== liveOrigin && ev.origin !== location.origin) return;
+        markConnected();
+
+        if (msg.op === 'exportFile' && msg.payload && msg.payload.base64) {
+          try {
+            var bin = atob(msg.payload.base64), bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            var url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+            var a = document.createElement('a');
+            a.href = url; a.download = msg.payload.filename || 'Timesheet-Report.xlsx';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+            reply(ev.source, ev.origin, msg.id, true, { ok: true });
+          } catch (err) {
+            reply(ev.source, ev.origin, msg.id, false, null, String(err.message || err));
+          }
+          return;
+        }
+
+        google.script.run
+          .withSuccessHandler(function(res) {
+            if (res && res.ok === false) reply(ev.source, ev.origin, msg.id, false, null, res.error || 'Operation failed.');
+            else reply(ev.source, ev.origin, msg.id, true, res && res.data !== undefined ? res.data : res);
+          })
+          .withFailureHandler(function(err) {
+            reply(ev.source, ev.origin, msg.id, false, null, String(err && err.message ? err.message : err));
+          })
+          .gsheetsApi({ op: msg.op, payload: msg.payload || {} });
+      });
+
+      function reply(target, origin, id, ok, data, error) {
+        if (!target) return;
+        target.postMessage({ channel: CHANNEL, kind: 'response', token: TOKEN, id: id, ok: ok, data: data, error: error }, origin && origin !== 'null' ? origin : '*');
+      }
+
+      function loadEmbeddedFallback() {
+        if (!HAS_FALLBACK || connected) return;
+        document.getElementById('lSub').textContent = 'Loading embedded Google Sheets interface…';
+        google.script.run
+          .withSuccessHandler(function(res) {
+            if (connected) return;
+            if (res && res.ok && res.data) {
+              document.open();
+              document.write(res.data);
+              document.close();
+            }
+          })
+          .gsheetsApi({ op: 'loadEmbeddedApp' });
+      }
+
+      if (LIVE_URL) {
+        frame.src = LIVE_URL + '#gsheets-bridge=' + encodeURIComponent(TOKEN) + '&surface=' + encodeURIComponent(SURFACE);
+        // If GitHub Pages /google-sheets/ is not published on main yet, fall back smoothly to embedded App.html after 3.5s
+        if (HAS_FALLBACK) setTimeout(loadEmbeddedFallback, 3500);
+      } else if (HAS_FALLBACK) {
+        loadEmbeddedFallback();
+      }
+    })();
+  </script>
+</body>
+</html>

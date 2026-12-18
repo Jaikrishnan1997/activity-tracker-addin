@@ -1,0 +1,2309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Timesheet Tracker · Google Sheets</title>
+<script>
+'use strict';
+/* Shared Timesheet Core Engine for Google Sheets Add-on.
+   Zero DOM dependencies — runs in Browser, Google Apps Script, and Node.js tests.
+   Tailored to the 8-column monthly Timesheet format:
+   Date | Project | Description | Start Time | End Time | Effort Hours | Status | Remark */
+const TimesheetCore = (() => {
+  const COLS = ['Date', 'Project', 'Description', 'Start Time', 'End Time', 'Effort Hours', 'Status', 'Remark'];
+  const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const MONTH_ALIASES = {
+    jan: 1, january: 1,
+    feb: 2, february: 2,
+    mar: 3, march: 3,
+    apr: 4, april: 4,
+    may: 5,
+    jun: 6, june: 6,
+    jul: 7, july: 7,
+    aug: 8, augest: 8, august: 8,
+    sep: 9, sept: 9, september: 9,
+    oct: 10, october: 10,
+    nov: 11, november: 11,
+    dec: 12, december: 12
+  };
+
+  const str = v => (v == null ? '' : String(v));
+  const trim = v => str(v).trim();
+  const norm = v => trim(v).toLowerCase();
+  const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
+
+  function todayLocal() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function validYmd(y, m, d) {
+    if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return '';
+    if (y < 1990 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return '';
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return '';
+    return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+
+  // Parses DD.MM.YYYY, D-M-YYYY, DD/MM/YYYY, YYYY-MM-DD, DD-MMM-YYYY, or Sheets serial numbers.
+  function parseDate(raw, rawNumeric = null) {
+    if (typeof rawNumeric === 'number' && Number.isFinite(rawNumeric) && rawNumeric > 25000 && rawNumeric < 80000) {
+      const dt = new Date(Math.round((rawNumeric - 25569) * 86400000));
+      return dt.toISOString().slice(0, 10);
+    }
+    const s = trim(raw);
+    if (!s) return '';
+    if (/^\d{5}(\.\d+)?$/.test(s)) {
+      const n = Number(s);
+      if (n > 25000 && n < 80000) return new Date(Math.round((n - 25569) * 86400000)).toISOString().slice(0, 10);
+    }
+    let m = s.match(/^(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})$/);
+    if (m) return validYmd(+m[1], +m[2], +m[3]);
+    m = s.match(/^(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{2,4})$/);
+    if (m) {
+      const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+      // Primary locale in sheet is en_GB (DD.MM.YYYY / D-M-YYYY); fallback to MM/DD if middle > 12.
+      const d1 = +m[1], m1 = +m[2];
+      return validYmd(y, m1, d1) || validYmd(y, d1, m1);
+    }
+    m = s.match(/^(\d{1,2})[\s.\-/]+([A-Za-z]{3,9})[\s,.\-/]+(\d{2,4})$/);
+    if (m) {
+      const mo = MONTH_ALIASES[m[2].toLowerCase()];
+      const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+      if (mo) return validYmd(y, mo, +m[1]);
+    }
+    return '';
+  }
+
+  function formatSheetDate(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(str(iso))) return trim(iso);
+    return `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+  }
+
+  // Parses flexible human time strings ("9.30 am", "12.30PM", "6.300 pm", "14:30", "8:00 pm") -> minutes from 00:00 (0..1439) or null.
+  function parseTimeMinutes(raw) {
+    const s = trim(raw);
+    if (!s) return null;
+    const m = s.match(/^(\d{1,2})\s*[:.]\s*(\d{1,3})\s*(?::\d{1,2})?\s*([AaPp][Mm])?$/);
+    if (!m) {
+      const hOnly = s.match(/^(\d{1,2})\s*([AaPp][Mm])$/);
+      if (!hOnly) return null;
+      let hh = +hOnly[1];
+      const ap = hOnly[2].toLowerCase();
+      if (hh < 1 || hh > 12) return null;
+      if (ap === 'pm' && hh !== 12) hh += 12;
+      if (ap === 'am' && hh === 12) hh = 0;
+      return hh * 60;
+    }
+    let hh = +m[1];
+    // Handle trailing-zero typo like "6.300 pm" -> "30"
+    const mmStr = m[2].length === 3 && m[2].endsWith('0') ? m[2].slice(0, 2) : m[2];
+    const mm = +mmStr;
+    const ap = (m[3] || '').toLowerCase();
+    if (mm < 0 || mm > 59) return null;
+    if (ap) {
+      if (hh < 1 || hh > 12) return null;
+      if (ap === 'pm' && hh !== 12) hh += 12;
+      if (ap === 'am' && hh === 12) hh = 0;
+    } else if (hh < 0 || hh > 23) return null;
+    return hh * 60 + mm;
+  }
+
+  function formatTime12(mins) {
+    if (!Number.isInteger(mins) || mins < 0 || mins >= 1440) return '';
+    const h24 = Math.floor(mins / 60), mm = mins % 60;
+    const ap = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    return `${h12}:${String(mm).padStart(2, '0')} ${ap}`;
+  }
+
+  function formatTime24(mins) {
+    if (!Number.isInteger(mins) || mins < 0 || mins >= 1440) return '';
+    return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  }
+
+  // Computes duration in hours between start & end time strings.
+  // Also handles common noon typo "12.00 AM" -> "6.30 PM" when user meant 12:00 PM noon (if 12:00 AM gives >14h while 12:00 PM gives <=10h).
+  function calcDurationHours(startRaw, endRaw) {
+    let s = parseTimeMinutes(startRaw), e = parseTimeMinutes(endRaw);
+    if (s === null || e === null) return null;
+    if (s < 60 && e >= 13 * 60 && /12\s*[:.]?\s*\d{0,2}\s*am/i.test(trim(startRaw))) {
+      s += 12 * 60;
+    }
+    let diff = e - s;
+    if (diff <= 0) diff += 24 * 60;
+    if (diff <= 0 || diff > 24 * 60) return null;
+    return round2(diff / 60);
+  }
+
+  function parseHours(raw, rawNumeric = null) {
+    if (typeof rawNumeric === 'number' && Number.isFinite(rawNumeric) && rawNumeric >= 0 && rawNumeric <= 24) {
+      return round2(rawNumeric);
+    }
+    const s = trim(raw).replace(/h(rs?)?$/i, '').trim();
+    if (!s) return null;
+    const n = Number(s);
+    return Number.isFinite(n) && n >= 0 && n <= 24 ? round2(n) : null;
+  }
+
+  function classifyStatus(raw) {
+    const s = norm(raw);
+    if (!s || s === '-') return 'Unstated';
+    if (['completed', 'complete', 'done', 'closed', 'resolved', 'finished', 'moved to prd'].some(w => s === w || s.startsWith(w))) return 'Completed';
+    if (['hold', 'on hold', 'blocked', 'waiting', 'pending', 'deferred'].some(w => s.includes(w))) return 'Blocked / Waiting';
+    return 'In Progress';
+  }
+
+  function normalizeStatusLabel(raw) {
+    const t = trim(raw);
+    if (!t) return '';
+    const state = classifyStatus(t);
+    if (state === 'Completed' && norm(t) === 'completed') return 'Completed';
+    return t;
+  }
+
+  // Extracts a clean program / project topic prefix from entries like:
+  // "ZAPI01 - Chnage Of TAX ID / Meeting" -> "ZAPI01"
+  // "GO-FURGUL API Changes - MRP Price" -> "Go-Frugal API" / normalized prefix
+  function extractTopic(project, description = '') {
+    const src = trim(project) || trim(description);
+    if (!src) return 'General';
+    // Split on " - " or " / " or " – " when there is a concise leading identifier
+    const parts = src.split(/\s+[-–/]\s+|\s*\/\s*/);
+    let head = trim(parts[0] || src);
+    // Catch compact hyphen without leading space like "ZAPI01 -Logic changes"
+    const m = head.match(/^([A-Za-z0-9_]{3,28})\s*-\s*.+/);
+    if (m) head = trim(m[1]);
+    if (head.length > 42) head = head.slice(0, 42).trim();
+    return head || 'General';
+  }
+
+  function parseMonthFromTitle(title) {
+    const s = norm(title);
+    // Look for month name + 4-digit or 2-digit year
+    const re = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:est|ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b[\s\-_.,']*(\d{4}|\d{2})\b/i;
+    const m = s.match(re);
+    if (!m) return '';
+    const mo = MONTH_ALIASES[m[1].toLowerCase()];
+    const yr = m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2]);
+    if (!mo || yr < 2000 || yr > 2100) return '';
+    return `${yr}-${String(mo).padStart(2, '0')}`;
+  }
+
+  function canonicalTabTitle(ym) {
+    if (!/^\d{4}-\d{2}$/.test(str(ym))) return 'Timesheet';
+    const [y, m] = ym.split('-').map(Number);
+    return `Timesheet - ${MONTHS_SHORT[m - 1]} ${y}`;
+  }
+
+  function monthLabel(ym) {
+    if (!/^\d{4}-\d{2}$/.test(str(ym))) return str(ym || 'Unknown');
+    const [y, m] = ym.split('-').map(Number);
+    return `${MONTHS_SHORT[m - 1]} ${y}`;
+  }
+
+  // Detects if a 2D cell grid is a valid 8-column Timesheet tab (and NEVER a random notes/API sheet).
+  function detectLayout(displayValues) {
+    if (!Array.isArray(displayValues) || !displayValues.length) return null;
+    const maxScan = Math.min(10, displayValues.length);
+    for (let r = 0; r < maxScan; r++) {
+      const row = displayValues[r] || [];
+      for (let c = 0; c <= Math.min(4, row.length - 6); c++) {
+        const h0 = norm(row[c]), h1 = norm(row[c + 1]), h2 = norm(row[c + 2]),
+              h3 = norm(row[c + 3]), h4 = norm(row[c + 4]), h5 = norm(row[c + 5]);
+        if (h0 === 'date' && h1 === 'project' && h2 === 'description' &&
+            h3.startsWith('start') && h4.startsWith('end') && h5.includes('effort')) {
+          return {
+            headerRow: r,      // 0-based (4 for Row 5)
+            colStart: c,       // 0-based (1 for Column B)
+            totalCell: r >= 3 ? { row: 2, col: c + 5 } : null // G3 when colStart=1
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  function rowSignature(cells8) {
+    return JSON.stringify(cells8.map(v => trim(v)));
+  }
+
+  // Parses one worksheet into { isTimesheet, tab, entries }.
+  function parseSheet({ sheetId = 0, title = '', displayValues = [], rawValues = [] }, tabOrder = 0) {
+    const layout = detectLayout(displayValues);
+    if (!layout) return { isTimesheet: false, title };
+
+    const { headerRow, colStart, totalCell } = layout;
+    const titleMonth = parseMonthFromTitle(title);
+    const entries = [];
+    const monthCounts = new Map();
+    const maxRows = Math.max(displayValues.length, rawValues.length);
+
+    for (let r = headerRow + 1; r < maxRows; r++) {
+      const dRow = displayValues[r] || [];
+      const vRow = rawValues[r] || [];
+      const sliceD = COLS.map((_, i) => str(dRow[colStart + i] ?? ''));
+      if (sliceD.every(cell => trim(cell) === '')) continue;
+      // Skip accidental repeated header or total footer lines
+      if (norm(sliceD[0]) === 'date' && norm(sliceD[1]) === 'project') continue;
+      if (!trim(sliceD[0]) && !trim(sliceD[1]) && !trim(sliceD[2]) && norm(sliceD[5]).includes('total')) continue;
+
+      const iso = parseDate(sliceD[0], vRow[colStart]);
+      const ym = iso ? iso.slice(0, 7) : titleMonth;
+      if (iso) monthCounts.set(iso.slice(0, 7), (monthCounts.get(iso.slice(0, 7)) || 0) + 1);
+
+      const hours = parseHours(sliceD[5], vRow[colStart + 5]);
+      const startMins = parseTimeMinutes(sliceD[3]);
+      const endMins = parseTimeMinutes(sliceD[4]);
+      const project = trim(sliceD[1]);
+      const description = trim(sliceD[2]);
+      const statusRaw = trim(sliceD[6]);
+      const remark = trim(sliceD[7]);
+
+      entries.push({
+        id: `${sheetId || title}:${r + 1}`,
+        sheet_id: sheetId,
+        sheet_name: title,
+        tab_order: tabOrder,
+        sheet_row: r + 1,      // 1-based Google Sheets row number
+        col_start: colStart + 1, // 1-based column (2 = Col B)
+        date: iso,
+        date_raw: trim(sliceD[0]),
+        month: ym || '',
+        project,
+        topic: extractTopic(project, description),
+        description,
+        start_time: trim(sliceD[3]),
+        end_time: trim(sliceD[4]),
+        start_mins: startMins,
+        end_mins: endMins,
+        hours: hours ?? 0,
+        hours_logged: hours !== null,
+        status: normalizeStatusLabel(statusRaw),
+        status_state: classifyStatus(statusRaw),
+        remark,
+        signature: rowSignature(sliceD)
+      });
+    }
+
+    // Dominant month if title had no explicit month (e.g. "Timesheet" tab = 2026-06)
+    let tabMonth = titleMonth;
+    if (!tabMonth && monthCounts.size) {
+      tabMonth = [...monthCounts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    }
+    for (const e of entries) {
+      e.sheet_month = tabMonth;
+      if (!e.month) e.month = tabMonth;
+      e.date_invalid = Boolean(!e.date && e.date_raw);
+      e.date_mismatch = Boolean(e.date && tabMonth && e.date.slice(0, 7) !== tabMonth);
+      // Unparsed date typos (e.g. "26.209.2026" inside Sept 2026 tab) stay scoped to their tab's month so hours never vanish.
+      e.sort_date = e.date || (tabMonth ? `${tabMonth}-28` : '');
+    }
+
+    const sheetTotalRaw = totalCell ? (rawValues[totalCell.row]?.[totalCell.col] ?? displayValues[totalCell.row]?.[totalCell.col]) : null;
+    const sheetTotal = sheetTotalRaw !== '' && sheetTotalRaw != null && Number.isFinite(Number(sheetTotalRaw)) ? round2(Number(sheetTotalRaw)) : null;
+    const computedHours = round2(entries.reduce((s, e) => s + (e.hours || 0), 0));
+    const daysWorked = new Set(entries.filter(e => e.date && e.hours > 0).map(e => e.date)).size;
+
+    return {
+      isTimesheet: true,
+      tab: {
+        sheet_id: sheetId,
+        sheet_name: title,
+        month: tabMonth,
+        month_label: tabMonth ? monthLabel(tabMonth) : trim(title),
+        header_row: headerRow + 1,
+        col_start: colStart + 1,
+        entries_count: entries.length,
+        hours: computedHours,
+        sheet_total: sheetTotal,
+        total_mismatch: sheetTotal !== null && Math.abs(sheetTotal - computedHours) > 0.01,
+        days_worked: daysWorked,
+        last_sheet_row: entries.length ? entries[entries.length - 1].sheet_row : headerRow + 1
+      },
+      entries
+    };
+  }
+
+  function parseWorkbook(sheets, { userEmail = '', spreadsheetTitle = '' } = {}) {
+    const tabs = [], entries = [], ignoredTabs = [];
+    sheets.forEach((sh, idx) => {
+      const res = parseSheet(sh, idx);
+      if (!res.isTimesheet) {
+        ignoredTabs.push(sh.title);
+        return;
+      }
+      tabs.push(res.tab);
+      for (const e of res.entries) entries.push(e);
+    });
+
+    // Sort tabs chronologically (preserving sheet order on ties)
+    tabs.sort((a, b) => (a.month || '0000-00').localeCompare(b.month || '0000-00') || a.sheet_name.localeCompare(b.sheet_name));
+
+    // Chronological ascending index + newest-first list
+    entries.sort((a, b) => {
+      const da = a.date || (a.month ? a.month + '-00' : '0000-00-00');
+      const db = b.date || (b.month ? b.month + '-00' : '0000-00-00');
+      if (da !== db) return da.localeCompare(db);
+      if (a.tab_order !== b.tab_order) return a.tab_order - b.tab_order;
+      return a.sheet_row - b.sheet_row;
+    });
+
+    const projects = [...new Map(entries.map(e => e.project).filter(Boolean).map(p => [norm(p), p])).values()].sort((a, b) => a.localeCompare(b));
+    const topics = [...new Map(entries.map(e => e.topic).filter(t => t && t !== 'General').map(t => [norm(t), t])).values()].sort((a, b) => a.localeCompare(b));
+    const statuses = [...new Map(['Completed', 'In Progress', 'Pending', 'On Hold', ...entries.map(e => e.status).filter(Boolean)].map(s => [norm(s), s])).values()];
+
+    // Cheap fingerprint for skip-unchanged background refreshes
+    let h = 2166136261 >>> 0;
+    for (const e of entries) {
+      const sig = e.id + e.signature;
+      for (let i = 0; i < sig.length; i += 3) h = Math.imul(h ^ sig.charCodeAt(i), 16777619) >>> 0;
+    }
+
+    return {
+      spreadsheet_title: spreadsheetTitle || 'Timesheet Workbook',
+      user_email: userEmail || '',
+      today: todayLocal(),
+      tabs,
+      ignored_tabs: ignoredTabs,
+      entries,
+      projects,
+      topics,
+      statuses,
+      total_hours: round2(entries.reduce((s, e) => s + (e.hours || 0), 0)),
+      fingerprint: `${h.toString(36)}:${entries.length}:${tabs.length}`
+    };
+  }
+
+  // Finds existing tab for YYYY-MM or tells backend which template tab to clone.
+  function resolveTargetTab(tabs, ym) {
+    if (!/^\d{4}-\d{2}$/.test(str(ym))) return tabs[tabs.length - 1] || null;
+    const exact = tabs.find(t => t.month === ym);
+    if (exact) return { exists: true, tab: exact, title: exact.sheet_name };
+    return {
+      exists: false,
+      tab: null,
+      title: canonicalTabTitle(ym),
+      template: tabs[tabs.length - 1] || null
+    };
+  }
+
+  // Validates and prepares an 8-cell row array [Date, Project, Description, Start, End, Hours, Status, Remark] for writing.
+  function prepareRow(input) {
+    const iso = parseDate(input.date);
+    if (!iso) throw new Error('Enter a valid work date.');
+    const project = trim(input.project);
+    const description = trim(input.description);
+    if (!project && !description) throw new Error('Enter a Project / Program or Description.');
+    if (project.length > 5000 || description.length > 32000) throw new Error('Text exceeds cell length limit.');
+
+    const startRaw = trim(input.start_time);
+    const endRaw = trim(input.end_time);
+    const startMins = startRaw ? parseTimeMinutes(startRaw) : null;
+    const endMins = endRaw ? parseTimeMinutes(endRaw) : null;
+    if (startRaw && startMins === null) throw new Error(`Invalid Start Time "${startRaw}" (use e.g. 9:30 AM or 14:00).`);
+    if (endRaw && endMins === null) throw new Error(`Invalid End Time "${endRaw}" (use e.g. 6:00 PM or 18:00).`);
+
+    let hours = input.hours === '' || input.hours == null ? null : Number(input.hours);
+    if (hours === null && startMins !== null && endMins !== null) {
+      hours = calcDurationHours(startRaw, endRaw);
+    }
+    if (hours === null || !Number.isFinite(hours) || hours < 0 || hours > 24) {
+      throw new Error('Effort Hours must be between 0 and 24.');
+    }
+    hours = round2(hours);
+
+    const status = trim(input.status);
+    const remark = trim(input.remark);
+    const safe = s => (/^[=+@-]/.test(s) && s !== '-' ? "'" + s : s);
+
+    return {
+      iso,
+      month: iso.slice(0, 7),
+      cells: [
+        formatSheetDate(iso),
+        safe(project),
+        safe(description),
+        startMins !== null ? formatTime12(startMins) : safe(startRaw),
+        endMins !== null ? formatTime12(endMins) : safe(endRaw),
+        hours,
+        safe(status),
+        safe(remark)
+      ]
+    };
+  }
+
+  return {
+    COLS, MONTHS_SHORT, str, trim, norm, round2, todayLocal,
+    parseDate, formatSheetDate, parseTimeMinutes, formatTime12, formatTime24,
+    calcDurationHours, parseHours, classifyStatus, extractTopic,
+    parseMonthFromTitle, canonicalTabTitle, monthLabel,
+    detectLayout, rowSignature, parseSheet, parseWorkbook,
+    resolveTargetTab, prepareRow
+  };
+})();
+
+globalThis.TimesheetCore = TimesheetCore;
+if (typeof module !== 'undefined') module.exports = TimesheetCore;
+
+</script>
+<script>
+'use strict';
+// Compact, scrollable popup for native selects and datalist-backed input fields.
+// The native select remains the source of truth for all existing UI logic.
+const TrackerDropdowns=(()=>{
+  let active=null,popup=null,current=[],cursor=-1,installed=false,spacer=null;
+  const norm=v=>String(v??'').trim().toLocaleLowerCase();
+  const MAX_VISIBLE=6;
+  function install(){
+    if(installed)return;installed=true;
+    const css=document.createElement('style');
+    css.textContent=`
+    .tracker-dropdown{position:fixed;z-index:10000;box-sizing:border-box;background:#fff;border:1px solid #b5c5da;border-radius:9px;padding:6px;box-shadow:0 8px 26px #122a4b29;color:#19283b;min-width:0}
+    .tracker-dropdown[hidden]{display:none!important}.tracker-dropdown input{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e2;border-radius:5px;margin-bottom:5px;font-size:13px}
+    .tracker-dropdown-list{max-height:198px;overflow-y:auto;position:relative;overscroll-behavior:contain;scrollbar-width:auto;touch-action:pan-y}
+    .tracker-dropdown-option{display:block;width:100%;height:32px;padding:6px 9px;border:0;border-radius:4px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff;color:#243b55;font-size:12.5px;font-weight:500;cursor:pointer}
+    .tracker-dropdown-option[aria-selected=true]{font-weight:700;background:#eaf2fe;color:#205ba5}
+    .tracker-dropdown-option.is-current,.tracker-dropdown-option:hover{background:#dce9ff;color:#154e93;filter:none}
+    .tracker-dropdown-option:disabled{opacity:.45;cursor:default}
+    .tracker-dropdown-empty{padding:9px;color:#64758c;font-size:12px}
+    .tracker-dropdown-note{padding:4px 8px;font-size:11px;color:#64758c;border-top:1px solid #edf1f6}
+    input[data-tracker-list]{background-image:linear-gradient(45deg,transparent 50%,#64758c 50%),linear-gradient(135deg,#64758c 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:25px}
+    `;
+    document.head.append(css);
+    popup=document.createElement('div');popup.className='tracker-dropdown';popup.hidden=true;
+    popup.innerHTML='<input type="search" class="tracker-dropdown-search" placeholder="Search options…" aria-label="Search dropdown options" role="combobox" aria-controls="tracker-dropdown-list" aria-autocomplete="list" aria-expanded="true"><div id="tracker-dropdown-list" class="tracker-dropdown-list" role="listbox"></div><div class="tracker-dropdown-note" aria-live="polite"></div>';
+    document.body.append(popup);popup.querySelector('input').addEventListener('input',render);
+    popup.querySelector('.tracker-dropdown-list').addEventListener('scroll',()=>{if(active&&current.length>100)paint()});
+    popup.addEventListener('pointerdown',e=>{if(e.target.closest('.tracker-dropdown-option'))e.preventDefault()});
+    popup.addEventListener('click',e=>{let o=e.target.closest('[data-option-index]');if(o)choose(Number(o.dataset.optionIndex))});
+    popup.addEventListener('keydown',e=>keys(e,true));
+    function upgradeLists(root=document){
+      for(const input of root.querySelectorAll('input[list]')){
+        input.dataset.trackerList=input.getAttribute('list');input.removeAttribute('list');
+        input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');
+      }
+    }
+    upgradeLists();
+    // Newly generated assignment rows / fast-entry cells are handled by delegation.
+    document.addEventListener('pointerdown',e=>{
+      const el=e.target.closest('select,input[data-tracker-list]');
+      if(!el||el.matches(':disabled')||el.matches('select[multiple],select[size]:not([size="1"])')){if(!popup.contains(e.target))close();return}
+      if(el.tagName==='SELECT'){e.preventDefault();el.focus();if(active?.el===el)close();else open(el);}
+      else if(active?.el!==el){open(el);}
+    },true);
+    document.addEventListener('mousedown',e=>{if(e.target.closest('select')&&!e.target.closest('select').multiple)e.preventDefault()},true);
+    document.addEventListener('click',e=>{if(e.target.closest('select')&&!e.target.closest('select').multiple)e.preventDefault()},true);
+    document.addEventListener('keydown',e=>{
+      let el=e.target.closest('select,input[data-tracker-list]');
+      if(!el||el.matches(':disabled'))return;
+      if(active?.el===el){keys(e,false);return}
+      if(el.tagName==='SELECT'&&([' ','Enter','ArrowDown','ArrowUp','Home','End','F4'].includes(e.key)||(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey))){
+        e.preventDefault();open(el);if(e.key.length===1&&e.key!==' '){popup.querySelector('input').value=e.key;render()}if(e.key==='ArrowDown'||e.key==='ArrowUp')move(e.key==='ArrowDown'?1:-1);
+      }else if(el.dataset.trackerList&&e.key==='ArrowDown'){e.preventDefault();open(el,true)}
+    },true);
+    document.addEventListener('input',e=>{
+      const el=e.target;if(!el.dataset?.trackerList||el.matches(':disabled'))return;
+      if(active?.el!==el)open(el,true);else {active.query=el.value;render();}
+    },true);
+    document.addEventListener('focusin',e=>{
+      if(active&&!popup.contains(e.target)&&active.el!==e.target)close();
+    });
+    document.addEventListener('scroll',e=>{if(active&&!popup.contains(e.target))position()},true);
+    window.addEventListener('resize',position);
+    const mo=new MutationObserver(records=>{
+      for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1){if(n.matches('input[list]')){n.dataset.trackerList=n.getAttribute('list');n.removeAttribute('list');n.setAttribute('role','combobox');n.setAttribute('aria-autocomplete','list')}upgradeLists(n)}
+      if(active&&(!active.el.isConnected||active.el.matches(':disabled')||records.some(r=>r.target===active.el||r.target.id===active.el.dataset.trackerList)))close();
+    });mo.observe(document.body,{childList:true,subtree:true});
+  }
+  function source(){
+    if(!active)return [];
+    const el=active.el;
+    // A list may supply its options from memory (trackerSource) instead of thousands of DOM nodes.
+    const list=el.tagName==='SELECT'?null:document.getElementById(el.dataset.trackerList);
+    if(typeof list?.trackerSource==='function')return list.trackerSource();
+    const opts=el.tagName==='SELECT'?[...el.options]:[...(list?.options||[])];
+    return opts.map(o=>({value:o.value,label:o.label||o.textContent||o.value||'Not specified',disabled:o.disabled}));
+  }
+  function open(el,typed=false){
+    close();const select=el.tagName==='SELECT';active={el,select,query:typed?el.value:''};active.options=source();cursor=-1;
+    el.setAttribute('aria-expanded','true');el.setAttribute('aria-controls','tracker-dropdown-list');
+    const search=popup.querySelector('input');search.hidden=!select;search.value='';
+    popup.hidden=false;render();position();
+    if(select)search.focus({preventScroll:true});
+  }
+  function close(refocus=false){
+    if(!active)return;
+    const el=active.el;active=null;popup.hidden=true;el.setAttribute('aria-expanded','false');el.removeAttribute('aria-activedescendant');
+    if(refocus&&el.isConnected)el.focus({preventScroll:true});
+  }
+  function render(){
+    if(!active)return;
+    const search=popup.querySelector('input'),query=norm(active.select?search.value:active.query);
+    current=active.options.filter(o=>!query||norm(o.label+' '+o.value).includes(query));
+    const list=popup.querySelector('.tracker-dropdown-list');list.replaceChildren();spacer=null;
+    if(current.length>100){spacer=document.createElement('div');spacer.style.position='relative';spacer.style.height=current.length*32+'px';list.append(spacer)}
+    const idx=current.findIndex(o=>o.value===active.el.value&&!o.disabled);cursor=idx>=0?idx:current.findIndex(o=>!o.disabled);
+    list.scrollTop=0;paint();
+    popup.querySelector('.tracker-dropdown-note').textContent=current.length>MAX_VISIBLE?current.length+' options · scroll for more':current.length+' option'+(current.length===1?'':'s');
+    position();mark(true);
+  }
+  function paint(){
+    if(!active)return;
+    const list=popup.querySelector('.tracker-dropdown-list'),target=spacer||list;
+    target.replaceChildren();
+    let start=spacer?Math.max(0,Math.floor(list.scrollTop/32)-3):0,end=spacer?Math.min(current.length,start+MAX_VISIBLE+12):current.length;
+    for(let i=start;i<end;i++){
+      const o=current[i],b=document.createElement('button');b.type='button';b.className='tracker-dropdown-option';b.id='tracker-option-'+i;
+      b.dataset.optionIndex=i;b.textContent=o.label;b.title=o.label;b.disabled=o.disabled;
+      b.setAttribute('role','option');b.setAttribute('aria-selected',String(o.value===active.el.value));b.tabIndex=-1;
+      if(spacer){b.style.position='absolute';b.style.top=i*32+'px';b.style.left='0'}
+      b.classList.toggle('is-current',i===cursor);target.append(b);
+    }
+    if(!current.length){let empty=document.createElement('div');empty.className='tracker-dropdown-empty';empty.textContent='No matching options';list.append(empty)}
+  }
+  function position(){
+    if(!active)return;if(!active.el.isConnected||!active.el.getClientRects().length){close();return}
+    const r=active.el.getBoundingClientRect(),vw=window.innerWidth,vh=window.innerHeight;
+    if(r.bottom<0||r.top>vh||r.right<0||r.left>vw){close();return}
+    popup.style.width=Math.min(Math.max(r.width,225),vw-16,560)+'px';
+    const list=popup.querySelector('.tracker-dropdown-list');list.style.maxHeight=(MAX_VISIBLE*32+6)+'px';
+    const below=vh-r.bottom-8,above=r.top-8;let useAbove=below<popup.offsetHeight&&above>below;
+    const overhead=popup.offsetHeight-list.offsetHeight;list.style.maxHeight=Math.max(50,Math.min(MAX_VISIBLE*32+6,(useAbove?above:below)-overhead-6))+'px';
+    popup.style.left=Math.max(8,Math.min(r.left,vw-popup.offsetWidth-8))+'px';
+    popup.style.top=Math.max(8,useAbove?r.top-popup.offsetHeight-4:r.bottom+4)+'px';
+  }
+  function mark(scroll){
+    if(!active)return;
+    const list=popup.querySelector('.tracker-dropdown-list');
+    if(cursor>=0){
+      active.el.setAttribute('aria-activedescendant','tracker-option-'+cursor);if(active.select)popup.querySelector('input').setAttribute('aria-activedescendant','tracker-option-'+cursor);
+      if(scroll){if(cursor*32<list.scrollTop)list.scrollTop=cursor*32;else if((cursor+1)*32>list.scrollTop+list.clientHeight)list.scrollTop=Math.max(0,(cursor+1)*32-list.clientHeight);if(spacer)paint()}
+    }else {active.el.removeAttribute('aria-activedescendant');popup.querySelector('input').removeAttribute('aria-activedescendant')}
+    for(const el of popup.querySelectorAll('[data-option-index]'))el.classList.toggle('is-current',Number(el.dataset.optionIndex)===cursor);
+  }
+  function move(dir){
+    if(!current.length)return;let i=cursor;
+    for(let tries=0;tries<current.length;tries++){i=(i+dir+current.length)%current.length;if(!current[i].disabled){cursor=i;break}}
+    mark(true);
+  }
+  function keys(e,inside){
+    if(!active)return;
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);return}
+    if(e.key==='Tab'){close(active.select);return}
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopPropagation();move(e.key==='ArrowDown'?1:-1);return}
+    if(e.key==='Enter'&&cursor>=0){e.preventDefault();e.stopImmediatePropagation();choose(cursor);return}
+    if(!inside&&active.select&&e.key===' '){e.preventDefault();choose(cursor)}
+  }
+  function choose(i){
+    if(!active||!current[i]||current[i].disabled)return;
+    const el=active.el,value=current[i].value;close(true);
+    el.value=value;
+    // Mark selection so the ticket picker can distinguish chosen option from typed search.
+    el.dispatchEvent(new CustomEvent('tracker-choice',{bubbles:true,detail:{value}}));
+    // Avoid reopening the popup on synthetic text input after selection.
+    if(el.dataset.trackerList){el.dispatchEvent(new Event('change',{bubbles:true}));return}
+    el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  return {install,close};
+})();
+
+globalThis.TrackerDropdowns=TrackerDropdowns;
+
+</script>
+<script>
+'use strict';
+/* Client-side Google Sheets Bridge Adapter.
+   Supports 3 transports transparently under one unified async API:
+   1. Direct Google Apps Script HtmlService (`google.script.run.gsheetsApi`)
+   2. Bridged GitHub Pages iframe (`window.parent.postMessage` <-> `Bridge.html` inside Google Sheets)
+   3. In-memory Mock Backend (`globalThis.__gsheetsMock`) for unit & Chrome E2E tests */
+const GSheetsClient = (() => {
+  const CHANNEL = 'gsheets-timesheet-v1';
+  const pending = new Map();
+  let bridgeReady = false, bridgeToken = '', bridgeOrigin = '', seq = 0;
+
+  function initBridge() {
+    const hash = String(location.hash || '');
+    const m = hash.match(/gsheets-bridge=([a-zA-Z0-9_-]+)/);
+    if (m) bridgeToken = m[1];
+    window.addEventListener('message', ev => {
+      const msg = ev.data;
+      if (!msg || msg.channel !== CHANNEL || msg.kind !== 'response') return;
+      if (bridgeToken && msg.token && msg.token !== bridgeToken) return;
+      if (bridgeOrigin && ev.origin !== bridgeOrigin) return;
+      if (!bridgeOrigin && ev.origin && ev.origin !== 'null') bridgeOrigin = ev.origin;
+      const p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      clearTimeout(p.timer);
+      if (msg.ok) p.resolve(msg.data);
+      else p.reject(new Error(msg.error || 'Google Sheets operation failed.'));
+    });
+    if (window.parent && window.parent !== window) {
+      bridgeReady = true;
+    }
+  }
+  if (typeof window !== 'undefined') initBridge();
+
+  function mode() {
+    if (globalThis.__gsheetsMock) return 'mock';
+    if (typeof google !== 'undefined' && google?.script?.run) return 'gas';
+    if (bridgeReady && window.parent && window.parent !== window) return 'bridge';
+    return 'standalone';
+  }
+
+  function call(op, payload = {}) {
+    const m = mode();
+    if (m === 'mock') {
+      return Promise.resolve().then(() => globalThis.__gsheetsMock(op, payload));
+    }
+    if (m === 'gas') {
+      return new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler(res => {
+            if (res && res.ok === false) reject(new Error(res.error || 'Operation failed.'));
+            else resolve(res?.data !== undefined ? res.data : res);
+          })
+          .withFailureHandler(err => reject(new Error(err?.message || String(err))))
+          .gsheetsApi({ op, payload });
+      });
+    }
+    if (m === 'bridge') {
+      const id = `req-${Date.now()}-${++seq}`;
+      const timeoutMs = op === 'saveBatch' ? 90000 : 45000;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          reject(new Error('Timed out waiting for Google Sheets. Check that the Google Sheet tab is still open and retry.'));
+        }, timeoutMs);
+        pending.set(id, { resolve, reject, timer });
+        window.parent.postMessage({ channel: CHANNEL, kind: 'request', token: bridgeToken, id, op, payload }, bridgeOrigin || '*');
+      });
+    }
+    return Promise.reject(new Error('Open this tracker from your Google Sheet menu (⏱ Timesheet Tracker → Open Tracker).'));
+  }
+
+  async function read() {
+    const raw = await call('read');
+    if (raw && Array.isArray(raw.entries) && Array.isArray(raw.tabs)) return raw;
+    return TimesheetCore.parseWorkbook(raw.sheets || [], {
+      userEmail: raw.userEmail || '',
+      spreadsheetTitle: raw.spreadsheetTitle || ''
+    });
+  }
+
+  function saveEntry(entry) { return call('saveEntry', entry); }
+  function saveBatch(batch) { return call('saveBatch', batch); }
+  function deleteEntry(target) { return call('deleteEntry', target); }
+  function ensureMonthTab(ym) { return call('ensureMonthTab', { month: ym }); }
+  function openExpanded() { return call('openExpanded', {}); }
+
+  async function exportFile({ filename, base64 }) {
+    // Try normal browser Blob download first; if sandboxed iframe blocks download, delegate to parent bridge.
+    try {
+      const bin = atob(base64), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = filename; a.rel = 'noopener';
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      if (mode() === 'bridge') {
+        call('downloadNotify', { filename }).catch(() => {});
+      }
+      return { ok: true };
+    } catch (e) {
+      if (mode() === 'bridge') return call('exportFile', { filename, base64 });
+      throw e;
+    }
+  }
+
+  return { mode, call, read, saveEntry, saveBatch, deleteEntry, ensureMonthTab, openExpanded, exportFile };
+})();
+
+globalThis.GSheetsClient = GSheetsClient;
+if (typeof module !== 'undefined') module.exports = GSheetsClient;
+
+</script>
+<script>
+'use strict';
+/* Google Sheets Timesheet Reports & Excel (.xlsx) Export Engine.
+   Cleanly split into:
+   1. Fixed reports (ready-made submission formats, zero clutter)
+   2. Dynamic report builder (any fields, multi-field grouping in chosen order, filters, period) */
+const TimesheetXlsx = (() => {
+  const enc = new TextEncoder();
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  async function deflate(data) {
+    if (typeof CompressionStream !== 'function') return null;
+    try { const s = new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw')); return new Uint8Array(await new Response(s).arrayBuffer()); } catch { return null; }
+  }
+  async function zip(files) {
+    const parts = [], central = []; let offset = 0;
+    const u16 = n => [n & 255, (n >>> 8) & 255], u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+    for (const f of files) {
+      const name = enc.encode(f.name), data = typeof f.data === 'string' ? enc.encode(f.data) : f.data, crc = crc32(data);
+      const packed = await deflate(data), method = packed && packed.length < data.length ? 8 : 0, body = method ? packed : data;
+      const head = [0x50, 0x4b, 3, 4, ...u16(20), ...u16(0x0800), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(body.length), ...u32(data.length), ...u16(name.length), ...u16(0)];
+      parts.push(new Uint8Array(head), name, body);
+      central.push(new Uint8Array([0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(body.length), ...u32(data.length), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset)]), name);
+      offset += head.length + name.length + body.length;
+    }
+    const size = central.reduce((n, p) => n + p.length, 0);
+    const end = new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(files.length), ...u16(files.length), ...u32(size), ...u32(offset), 0, 0]);
+    const all = [...parts, ...central, end], out = new Uint8Array(all.reduce((n, p) => n + p.length, 0)); let o = 0;
+    for (const p of all) { out.set(p, o); o += p.length; }
+    return out;
+  }
+  const cap = v => { const s = String(v); return s.length > 32760 ? s.slice(0, 32759) + '…' : s; };
+  const esc = v => cap(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const col = i => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const serial = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000 + 25569;
+  const ISO = /^\d{4}-\d{2}-\d{2}$/;
+  const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="dd-mmm-yyyy"/><numFmt numFmtId="165" formatCode="0.00"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF17365D"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF6"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="165" fontId="2" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  function cell(ref, v, type, bold) {
+    if (v === '' || v == null) return bold ? `<c r="${ref}" s="4"/>` : '';
+    if (type === 'date' && ISO.test(v)) return `<c r="${ref}" s="2"><v>${serial(v)}</v></c>`;
+    if ((type === 'number' || type === 'hours') && typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}" s="${bold ? 5 : type === 'hours' ? 3 : 0}"><v>${v}</v></c>`;
+    return `<c r="${ref}" t="inlineStr" s="${bold ? 4 : type === 'long' ? 6 : 0}"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+  }
+  function sheetXml(sh) {
+    const cols = sh.columns, n = sh.rows.length;
+    const out = [`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"><pane ${sh.freezeCols ? `xSplit="${sh.freezeCols}" ` : ''}ySplit="1" topLeftCell="${col(sh.freezeCols || 0)}2" activePane="${sh.freezeCols ? 'bottomRight' : 'bottomLeft'}" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>`];
+    cols.forEach((c, i) => out.push(`<col min="${i + 1}" max="${i + 1}" width="${Math.max(6, Math.min(80, c.width || 14))}" customWidth="1"/>`));
+    out.push('</cols><sheetData><row r="1">');
+    cols.forEach((c, i) => out.push(`<c r="${col(i)}1" t="inlineStr" s="1"><is><t xml:space="preserve">${esc(c.label)}</t></is></c>`));
+    out.push('</row>');
+    for (let r = 0; r < n; r++) {
+      const row = sh.rows[r], bold = sh.boldRows?.has(r); let s = `<row r="${r + 2}">`;
+      for (let i = 0; i < cols.length; i++) s += cell(col(i) + (r + 2), row[i], cols[i].type, bold);
+      out.push(s + '</row>');
+    }
+    out.push('</sheetData>');
+    if (cols.length && n && !sh.noFilter) out.push(`<autoFilter ref="A1:${col(cols.length - 1)}${n + 1}"/>`);
+    out.push('<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/></worksheet>');
+    return out.join('');
+  }
+  const safeName = (n, used) => { let b = String(n || 'Sheet').replace(/[\[\]:*?\/\\]/g, ' ').trim().slice(0, 31) || 'Sheet', x = b, i = 2; while (used.has(x.toLowerCase())) x = b.slice(0, 28) + ' ' + i++; used.add(x.toLowerCase()); return x; };
+  async function build(sheets) {
+    const used = new Set(), names = sheets.map(s => safeName(s.name, used));
+    const files = [
+      { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>` },
+      { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+      { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>` },
+      { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+      { name: 'xl/styles.xml', data: STYLES },
+      ...sheets.map((s, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(s) }))
+    ];
+    return await zip(files);
+  }
+  function base64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
+  return { build, base64 };
+})();
+
+const TimesheetReports = (() => {
+  const text = v => String(v ?? '').trim(), norm = v => text(v).toLowerCase();
+  const html = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const round = n => Math.round((n || 0) * 100) / 100;
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const ISO = /^\d{4}-\d{2}-\d{2}$/;
+  const utc = iso => new Date(iso + 'T00:00:00Z');
+  const isoOf = d => d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  const weekOf = iso => { const d = utc(iso), k = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - k); return isoOf(d); };
+  const monthLabel = m => /^\d{4}-\d{2}$/.test(m) ? MONTHS[+m.slice(5, 7) - 1] + '-' + m.slice(0, 4) : m;
+  const dayLabel = iso => iso.slice(8, 10) + ' ' + DAYS[utc(iso).getUTCDay()];
+  const dm = iso => ISO.test(iso) ? iso.slice(8, 10) + '-' + MONTHS[+iso.slice(5, 7) - 1] : iso;
+  const lastDay = m => { const [y, n] = m.split('-').map(Number); return m + '-' + String(new Date(Date.UTC(y, n, 0)).getUTCDate()).padStart(2, '0'); };
+
+  // Catalogues
+  const DETAIL = [
+    ['date', 'Date', 'date', 12, e => e.date || e.date_raw],
+    ['day', 'Day', 'text', 6, e => ISO.test(e.date) ? DAYS[utc(e.date).getUTCDay()] : ''],
+    ['month', 'Month', 'text', 10, e => monthLabel(e.month)],
+    ['sheet', 'Sheet tab', 'text', 20, e => text(e.sheet_name)],
+    ['topic', 'Program / topic', 'text', 18, e => e.topic],
+    ['project', 'Project / task', 'long', 38, e => e.project],
+    ['description', 'Description', 'long', 42, e => e.description],
+    ['start_time', 'Start time', 'text', 11, e => e.start_time],
+    ['end_time', 'End time', 'text', 11, e => e.end_time],
+    ['hours', 'Effort hours', 'hours', 11, e => e.hours_logged ? e.hours : ''],
+    ['status', 'Status', 'text', 13, e => e.status || ''],
+    ['remark', 'Remark', 'long', 26, e => e.remark],
+    ['sheet_row', 'Row #', 'number', 7, e => e.sheet_row]
+  ].map(([key, label, type, width, get]) => ({ key, label, type, width, get }));
+  const DETAIL_DEFAULT = ['date', 'day', 'project', 'description', 'start_time', 'end_time', 'hours', 'status', 'remark'];
+
+  const EFF = [
+    ['topic', 'Program / topic', 'text', 20, g => g.topic],
+    ['project', 'Project / task', 'long', 38, g => g.projects.join(' / ')],
+    ['days', 'Days worked', 'number', 10, g => g.days.size],
+    ['entries', 'Entries', 'number', 9, g => g.entries],
+    ['first', 'First day in period', 'date', 12, g => g.first],
+    ['last', 'Last day in period', 'date', 12, g => g.last],
+    ['hours', 'Effort hours', 'hours', 11, g => round(g.hours)],
+    ['status', 'Status', 'text', 14, g => [...g.statuses].join(' / ') || ''],
+    ['notes', 'Work notes & remarks', 'long', 58, g => { const s = g.notes.join('\n'); return s.length > 32000 ? s.slice(0, 32000) + '…' : s; }]
+  ].map(([key, label, type, width, get]) => ({ key, label, type, width, get }));
+  const EFF_DEFAULT = ['topic', 'project', 'days', 'entries', 'first', 'last', 'hours', 'status', 'notes'];
+
+  const GROUPS = {
+    month: { label: 'Month', get: e => e.month || '', type: 'month' },
+    sheet: { label: 'Sheet tab', get: e => text(e.sheet_name) },
+    week: { label: 'Week starting', get: e => ISO.test(e.date) ? weekOf(e.date) : '', type: 'date' },
+    date: { label: 'Date', get: e => e.date || e.date_raw, type: 'date' },
+    day: { label: 'Day of week', get: e => ISO.test(e.date) ? DAYS[utc(e.date).getUTCDay()] : '' },
+    topic: { label: 'Program / topic', get: e => e.topic || 'General' },
+    project: { label: 'Project / task', get: e => e.project || '(No project)', type: 'long', width: 36 },
+    status: { label: 'Status', get: e => e.status || '(Not recorded)' },
+    remark: { label: 'Remark', get: e => e.remark || '—', width: 24 }
+  };
+  const MEASURES = {
+    hours: 'Effort hours',
+    days: 'Days worked',
+    entries: 'Entries',
+    avg_day: 'Avg hours / day worked',
+    completed: 'Completed entries',
+    topics: 'Programs worked',
+    first: 'First date',
+    last: 'Last date',
+    notes: 'Daily notes'
+  };
+
+  function bounds(o, today) {
+    today = today || isoOf(new Date());
+    if (o.period === 'all') return ['', ''];
+    if (o.period === 'range') return [o.from || '', o.to || ''];
+    if (o.period === 'months') { const f = o.fromMonth || today.slice(0, 7), t = o.toMonth || f; return [f + '-01', lastDay(t)]; }
+    const m = o.month || today.slice(0, 7);
+    return [m + '-01', lastDay(m)];
+  }
+
+  let idxSrc = null, idxList = [];
+  function byDate(entries) {
+    if (idxSrc !== entries) {
+      idxSrc = entries;
+      idxList = entries.slice().sort((a, c) => (a.sort_date || '').localeCompare(c.sort_date || ''));
+    }
+    return idxList;
+  }
+  const firstAt = (list, d, after) => {
+    let lo = 0, hi = list.length;
+    while (lo < hi) { const m = (lo + hi) >> 1, v = list[m].sort_date || ''; if (after ? v <= d : v < d) lo = m + 1; else hi = m; }
+    return lo;
+  };
+
+  function scope(data, o) {
+    const b = bounds(o, data.today), q = norm(o.search), tabName = text(o.sheet), topic = norm(o.topic), status = norm(o.status);
+    const list = byDate(data.entries || []);
+    const start = b[0] ? firstAt(list, b[0], false) : 0;
+    const end = b[1] ? firstAt(list, b[1], true) : list.length;
+    const acts = [];
+    for (let i = start; i < end; i++) {
+      const e = list[i];
+      if (tabName && text(e.sheet_name) !== tabName) continue;
+      if (topic && norm(e.topic) !== topic) continue;
+      if (status && (status === '(not recorded)' ? !!e.status : norm(e.status) !== status)) continue;
+      if (o.onlyHours && !(e.hours > 0)) continue;
+      if (q && !norm([e.date_raw, e.project, e.description, e.topic, e.status, e.remark].join(' ')).includes(q)) continue;
+      acts.push(e);
+    }
+    return { b, acts };
+  }
+
+  function periodText(o, b) {
+    if (o.period === 'all') return 'All time';
+    const m = o.period === 'month' ? monthLabel(b[0].slice(0, 7)) : o.period === 'months' ? monthLabel(b[0].slice(0, 7)) + ' to ' + monthLabel(b[1].slice(0, 7)) : '';
+    return (m ? m + ' (' : '') + (b[0] || 'start') + ' to ' + (b[1] || 'today') + (m ? ')' : '');
+  }
+
+  function detail(o, sc) {
+    const order = o.columns?.length ? o.columns : DETAIL_DEFAULT;
+    const cols = DETAIL.filter(c => order.includes(c.key)).sort((a, c) => order.indexOf(a.key) - order.indexOf(c.key));
+    const rows = sc.acts.map(e => cols.map(c => c.get(e)));
+    const hi = cols.findIndex(c => c.key === 'hours'), bold = new Set();
+    if (hi >= 0 && rows.length) {
+      const t = cols.map(() => ''); if (hi > 0) t[0] = `Total (${rows.length} entries)`;
+      t[hi] = round(sc.acts.reduce((n, e) => n + (e.hours || 0), 0));
+      rows.push(t); bold.add(rows.length - 1);
+    }
+    return { name: 'Daily timesheet', columns: cols.map(({ label, type, width }) => ({ label, type, width })), rows, boldRows: bold };
+  }
+
+  function effort(o, sc) {
+    const order = o.effortColumns?.length ? o.effortColumns : EFF_DEFAULT;
+    const byExact = o.groupEffortBy === 'project';
+    const cols = EFF.filter(c => order.includes(c.key)).sort((a, c) => order.indexOf(a.key) - order.indexOf(c.key));
+    const map = new Map();
+    for (const e of sc.acts) {
+      const keyName = byExact ? (e.project || e.description || 'General') : (e.topic || 'General');
+      const k = norm(keyName);
+      let g = map.get(k);
+      if (!g) map.set(k, g = { topic: e.topic || 'General', projectsSet: new Map(), projects: [], days: new Set(), entries: 0, first: '', last: '', hours: 0, statuses: new Set(), notes: [] });
+      if (e.project && !g.projectsSet.has(norm(e.project))) g.projectsSet.set(norm(e.project), e.project);
+      g.hours += e.hours || 0; g.entries++;
+      if (e.date && e.hours > 0) g.days.add(e.date);
+      if (e.date && (!g.first || e.date < g.first)) g.first = e.date;
+      if (e.date && e.date > g.last) g.last = e.date;
+      if (e.status) g.statuses.add(e.status);
+      const detailText = [byExact ? '' : e.project, e.description, e.remark ? `[${e.remark}]` : ''].filter(Boolean).join(' — ');
+      if (detailText) g.notes.push(`${dm(e.date || e.date_raw)}${e.hours ? ` (${round(e.hours)} h)` : ''}: ${detailText}`);
+    }
+    const list = [...map.values()].map(g => { g.projects = [...g.projectsSet.values()]; return g; }).sort((a, c) => c.hours - a.hours || a.topic.localeCompare(c.topic));
+    const rows = list.map(g => cols.map(c => c.get(g) ?? ''));
+    const bold = new Set();
+    if (rows.length) {
+      const r = cols.map(() => '');
+      if (!['hours', 'entries', 'days'].includes(cols[0]?.key)) r[0] = `Total (${list.length} ${byExact ? 'tasks' : 'programs'})`;
+      cols.forEach((c, i) => {
+        if (c.key === 'hours') r[i] = round(list.reduce((n, g) => n + g.hours, 0));
+        if (c.key === 'entries') r[i] = list.reduce((n, g) => n + g.entries, 0);
+      });
+      rows.push(r); bold.add(rows.length - 1);
+    }
+    return { name: 'Effort summary', columns: cols.map(({ label, type, width }) => ({ label, type, width })), rows, boldRows: bold };
+  }
+
+  function summary(o, sc) {
+    const keys = (o.groups || ['month']).filter((g, i, a) => GROUPS[g] && a.indexOf(g) === i);
+    if (!keys.length) keys.push('month');
+    const fns = keys.map(k => GROUPS[k]);
+    const ms = (o.measures?.length ? o.measures : ['hours', 'days', 'entries', 'avg_day']).filter(m => MEASURES[m]);
+    const withNotes = ms.includes('notes');
+    const map = new Map();
+    for (const e of sc.acts) {
+      const parts = fns.map(g => g.get(e));
+      const id = parts.map(v => norm(v)).join('\u0001');
+      let m = map.get(id);
+      if (!m) map.set(id, m = { parts, hours: 0, entries: 0, completed: 0, days: new Set(), topics: new Set(), first: '', last: '', notes: withNotes ? [] : null });
+      m.hours += e.hours || 0; m.entries++;
+      if (e.status_state === 'Completed') m.completed++;
+      if (e.date && e.hours > 0) m.days.add(e.date);
+      if (e.topic) m.topics.add(norm(e.topic));
+      if (e.date && (!m.first || e.date < m.first)) m.first = e.date;
+      if (e.date && e.date > m.last) m.last = e.date;
+      if (withNotes) {
+        const txt = [e.project, e.description].filter(Boolean).join(' — ');
+        if (txt) m.notes.push(`${dm(e.date || e.date_raw)}${e.hours ? ` (${round(e.hours)} h)` : ''}: ${txt}`);
+      }
+    }
+    const val = (g, m, tot = false) => m === 'hours' ? round(g.hours) : m === 'days' ? g.days.size : m === 'entries' ? g.entries : m === 'completed' ? g.completed : m === 'topics' ? g.topics.size : m === 'avg_day' ? (g.days.size ? round(g.hours / g.days.size) : '') : tot ? '' : m === 'first' ? g.first : m === 'last' ? g.last : (() => { const s = (g.notes || []).join('\n'); return s.length > 32000 ? s.slice(0, 32000) + '…' : s; })();
+    const groups = [...map.values()].sort((a, c) => { for (let i = 0; i < keys.length; i++) { const x = norm(a.parts[i]), y = norm(c.parts[i]); if (x !== y) return x.localeCompare(y, undefined, { numeric: true }); } return 0; });
+    const cols = keys.map(k => ({ label: GROUPS[k].label, type: GROUPS[k].type === 'date' ? 'date' : GROUPS[k].type === 'long' ? 'long' : 'text', width: GROUPS[k].width || 16 }));
+    ms.forEach(m => cols.push({ label: MEASURES[m], type: m === 'hours' || m === 'avg_day' ? 'hours' : m === 'first' || m === 'last' ? 'date' : m === 'notes' ? 'long' : 'number', width: m === 'notes' ? 55 : 13 }));
+    const fmtPart = (k, v) => GROUPS[k].type === 'month' && /^\d{4}-\d{2}$/.test(v) ? monthLabel(v) : v;
+    const rows = groups.map(g => [...keys.map((k, i) => fmtPart(k, g.parts[i])), ...ms.map(m => val(g, m, false))]);
+    const bold = new Set();
+    if (rows.length) {
+      const all = { hours: 0, entries: 0, completed: 0, days: new Set(), topics: new Set() };
+      for (const e of sc.acts) { all.hours += e.hours || 0; all.entries++; if (e.status_state === 'Completed') all.completed++; if (e.date && e.hours > 0) all.days.add(e.date); if (e.topic) all.topics.add(norm(e.topic)); }
+      const r = cols.map(() => ''); r[0] = 'Total';
+      ms.forEach((m, i) => r[cols.length - ms.length + i] = val(all, m, true));
+      rows.push(r); bold.add(rows.length - 1);
+    }
+    return { name: 'Summary', columns: cols, rows, boldRows: bold };
+  }
+
+  function timesheet(o, sc) {
+    let mode = o.columnsBy || 'day';
+    const dated = sc.acts.filter(e => ISO.test(e.date));
+    let start = sc.b[0] || dated[0]?.date, end = sc.b[1] || dated[dated.length - 1]?.date;
+    let note = '';
+    const keys = [];
+    if (start && end && start <= end) {
+      const days = Math.round((utc(end) - utc(start)) / 86400000) + 1;
+      if (mode === 'day' && days > 93) { mode = 'week'; note = 'More than 93 days selected, switched columns to weeks.'; }
+      if (mode === 'day') { for (let d = utc(start); isoOf(d) <= end; d.setUTCDate(d.getUTCDate() + 1)) keys.push(isoOf(d)); }
+      else if (mode === 'week') { for (let d = utc(weekOf(start)); isoOf(d) <= end; d.setUTCDate(d.getUTCDate() + 7)) keys.push(isoOf(d)); }
+      else { for (let d = new Date(Date.UTC(+start.slice(0, 4), +start.slice(5, 7) - 1, 1)); isoOf(d).slice(0, 7) <= end.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) keys.push(isoOf(d).slice(0, 7)); }
+    }
+    const pos = new Map(keys.map((k, i) => [k, i]));
+    const by = o.rowsBy || 'topic';
+    const leadLabel = by === 'project' ? 'Project / task' : by === 'month' ? 'Month' : 'Program / topic';
+    const groups = new Map();
+    for (const e of dated) {
+      if (!(e.hours > 0)) continue;
+      const ck = mode === 'day' ? e.date : mode === 'week' ? weekOf(e.date) : e.date.slice(0, 7);
+      if (!pos.has(ck)) continue;
+      const rl = by === 'project' ? (e.project || 'General') : by === 'month' ? monthLabel(e.month) : (e.topic || 'General');
+      const id = norm(rl);
+      if (!groups.has(id)) groups.set(id, { label: rl, cells: new Array(keys.length).fill(0) });
+      groups.get(id).cells[pos.get(ck)] += e.hours;
+    }
+    const list = [...groups.values()].sort((a, c) => a.label.localeCompare(c.label));
+    const head = keys.map(k => ({ label: mode === 'day' ? dayLabel(k) : mode === 'week' ? 'Wk ' + dm(k) : monthLabel(k), type: 'hours', width: mode === 'day' ? 7.5 : 10 }));
+    const rows = list.map(g => [g.label, ...g.cells.map(v => v ? round(v) : ''), round(g.cells.reduce((n, v) => n + v, 0))]);
+    const bold = new Set();
+    if (rows.length) {
+      const tot = keys.map((_, i) => round(list.reduce((n, g) => n + g.cells[i], 0)));
+      rows.push(['Total', ...tot.map(v => v || ''), round(tot.reduce((n, v) => n + v, 0))]);
+      bold.add(rows.length - 1);
+    }
+    return { name: 'Timesheet', columns: [{ label: leadLabel, type: 'text', width: by === 'project' ? 38 : 22 }, ...head, { label: 'Total hours', type: 'hours', width: 11 }], rows, boldRows: bold, freezeCols: 1, note };
+  }
+
+  const REPORTS = {
+    effort: { label: 'Project / program effort summary (1 line per program)' },
+    summary: { label: 'Dynamic summary – choose any group fields & totals' },
+    timesheet: { label: 'Timesheet matrix – hours by day / week / month' },
+    detail: { label: 'Daily timesheet log (one row per entry)' }
+  };
+
+  const STANDARD = [
+    { key: 'project_effort', label: 'Program / task effort summary', short: 'One line per program · period hours · notes',
+      desc: 'One line per program/topic worked in the period: Program / topic, Project / task, Days worked, Entries, First & Last day in period, Effort hours, Status, and combined Work notes. Counts ONLY hours logged inside the selected month or range — ready for reporting manager submission.',
+      o: () => ({ type: 'effort', effortColumns: EFF_DEFAULT, groupEffortBy: 'topic' }) },
+    { key: 'daily_log', label: 'Daily timesheet submission', short: 'Every entry · Date, Project, Start/End, Hours',
+      desc: 'Every daily timesheet row in chronological order matching your 8-column Google Sheet layout (Date, Day, Project, Description, Start Time, End Time, Effort Hours, Status, Remark) with a bold Total Hours row.',
+      o: () => ({ type: 'detail', columns: DETAIL_DEFAULT }) },
+    { key: 'calendar_ts', label: 'Calendar timesheet · day by day', short: 'Programs as rows · one column per day',
+      desc: 'One line per program/topic with a column for each calendar day of the month (switches to weeks above 93 days) plus row and column totals.',
+      o: () => ({ type: 'timesheet', rowsBy: 'topic', columnsBy: 'day' }) },
+    { key: 'monthly_rollup', label: 'Month-over-month summary', short: 'One row per month · hours, days, avg/day',
+      desc: 'Compares months side-by-side: Month, Sheet tab, Effort hours, Days worked, Entries, Avg hours per day worked, Completed entries, and Programs worked.',
+      o: () => ({ type: 'summary', groups: ['month', 'sheet'], measures: ['hours', 'days', 'entries', 'avg_day', 'completed', 'topics'] }) }
+  ];
+
+  function build(data, o, { preview = false } = {}) {
+    const sc = scope(data, o);
+    const main = o.type === 'effort' ? effort(o, sc) : o.type === 'summary' ? summary(o, sc) : o.type === 'timesheet' ? timesheet(o, sc) : detail(o, sc);
+    const sheets = [main];
+    if (o.includeSummary && !preview) {
+      const s1 = summary({ groups: ['topic'], measures: ['hours', 'days', 'entries', 'avg_day'] }, sc); s1.name = 'By program';
+      const s2 = summary({ groups: ['month'], measures: ['hours', 'days', 'entries', 'avg_day'] }, sc); s2.name = 'By month';
+      const s3 = summary({ groups: ['date'], measures: ['hours', 'entries'] }, sc); s3.name = 'By date';
+      sheets.push(s1, s2, s3);
+    }
+    const hours = round(sc.acts.reduce((n, e) => n + (e.hours || 0), 0));
+    sheets.push({
+      name: 'Report info', noFilter: true,
+      columns: [{ label: 'Item', type: 'text', width: 24 }, { label: 'Value', type: 'text', width: 58 }],
+      rows: [
+        ['Report', o.label || REPORTS[o.type]?.label || 'Timesheet report'],
+        ['Period', periodText(o, sc.b)],
+        ['Sheet tab filter', o.sheet || 'All timesheet tabs'],
+        ['Program / topic filter', o.topic || 'All'],
+        ['Status filter', o.status || 'All'],
+        ['Entries in scope', String(sc.acts.length)],
+        ['Total effort hours', String(hours)],
+        ['Generated', new Date().toLocaleString()]
+      ]
+    });
+    return { sheets, main, acts: sc.acts.length, hours, note: main.note || '', sheetCount: 2 + (o.includeSummary ? 3 : 0) };
+  }
+
+  // UI Controller
+  let api = null, mounted = false, timer = null, mode = 'standard', o = null, s = null, last = null;
+  const $ = id => document.getElementById(id);
+  const STORE = 'gsTsReportPrefs', STD_STORE = 'gsTsReportStd', MODE_STORE = 'gsTsReportMode';
+  const NEUTRAL = { sheet: '', topic: '', status: '', search: '', columns: DETAIL_DEFAULT, effortColumns: EFF_DEFAULT, groupEffortBy: 'topic', groups: ['month', 'topic'], measures: ['hours', 'days', 'entries', 'avg_day'], rowsBy: 'topic', columnsBy: 'day', includeSummary: false, onlyHours: false };
+  const DEFAULTS = { ...NEUTRAL, type: 'effort', period: 'month', month: '', fromMonth: '', toMonth: '', from: '', to: '' };
+  const STD_DEFAULTS = { report: 'project_effort', period: 'month', month: '', fromMonth: '', toMonth: '', from: '', to: '' };
+  const CATALOG = { columns: [DETAIL, DETAIL_DEFAULT], effortColumns: [EFF, EFF_DEFAULT] };
+
+  const loadJson = (k, def) => { try { return { ...def, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...def }; } };
+  const prevMonth = m => { let [y, n] = m.split('-').map(Number); if (!--n) { n = 12; y--; } return y + '-' + String(n).padStart(2, '0'); };
+  function periodOf(st, today) {
+    const m = (today || isoOf(new Date())).slice(0, 7);
+    return { period: st.period || 'month', month: st.month || m, fromMonth: st.fromMonth || prevMonth(m), toMonth: st.toMonth || m, from: st.from || m + '-01', to: st.to || today };
+  }
+  const stdDef = () => STANDARD.find(r => r.key === s.report) || STANDARD[0];
+  const periodFields = p => `<div class="field"><label for="${p}Period">Period</label><select id="${p}Period"><option value="month">One month</option><option value="months">From month – to month</option><option value="range">Date range</option><option value="all">All time</option></select></div>
+    <div class="field" id="${p}MonthField"><label for="${p}Month">Month</label><input type="month" id="${p}Month"></div>
+    <div class="field" id="${p}FromMonthField"><label for="${p}FromMonth">From month</label><input type="month" id="${p}FromMonth"></div>
+    <div class="field" id="${p}ToMonthField"><label for="${p}ToMonth">To month</label><input type="month" id="${p}ToMonth"></div>
+    <div class="field" id="${p}FromField"><label for="${p}From">From</label><input type="date" id="${p}From"></div>
+    <div class="field" id="${p}ToField"><label for="${p}To">To</label><input type="date" id="${p}To"></div>`;
+
+  function mount(config) {
+    api = config;
+    o = loadJson(STORE, DEFAULTS); if (!REPORTS[o.type]) o.type = 'effort';
+    s = loadJson(STD_STORE, STD_DEFAULTS);
+    try { mode = localStorage.getItem(MODE_STORE) === 'custom' ? 'custom' : 'standard'; } catch {}
+    const sec = $('reports'); if (!sec) return;
+    sec.innerHTML = `<style>
+      #reports .rp-mode{display:inline-flex;border:1px solid #c9d6e6;border-radius:10px;overflow:hidden;margin:4px 0 14px;background:#fff}
+      #reports .rp-mode button{border:0;border-radius:0;background:#fff;color:#17365d;padding:8px 16px;font-weight:650;box-shadow:none}
+      #reports .rp-mode button.on{background:#17365d;color:#fff}
+      #reports .rp-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));gap:8px;margin-bottom:10px}
+      #reports .rp-card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;background:#fff;color:inherit;border:1px solid #d6e0ec;border-radius:10px;padding:10px 12px;font-weight:400;box-shadow:none;cursor:pointer}
+      #reports .rp-card b{font-size:13px;color:#17365d}#reports .rp-card span{font-size:12px;color:#5b6b7f}
+      #reports .rp-card.on{border-color:#2463eb;background:#eef4fd;box-shadow:inset 0 0 0 1px #2463eb}
+      #reports .rp-desc{font-size:12.5px;line-height:1.45;margin:0 0 12px;padding:8px 10px;background:#f6f9fd;border-radius:8px;border:1px solid var(--line)}
+      #reports .rp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px}
+      #reports .rp-opts{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fafcff}
+      #reports .rp-checks{display:flex;flex-wrap:wrap;gap:6px}#reports .rp-checks label{display:inline-flex;align-items:center;gap:5px;border:1px solid #d6e0ec;border-radius:999px;padding:4px 10px;font-size:12.5px;background:#fff;cursor:pointer;font-weight:500}
+      #reports .rp-checks input{margin:0}#reports .rp-checks label.on{background:#e8f0fc;border-color:#9cb9e3}
+      #reports .rp-ord{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#17365d;color:#fff;font-size:11px;font-weight:700}
+      #reports .rp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 8px}#reports .rp-bar .muted{margin-right:auto}
+      #reports .rp-preview{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px}#reports .rp-preview table{font-size:12.5px}
+      #reports .rp-preview td,#reports .rp-preview th{white-space:nowrap;padding:6px 8px}#reports .rp-preview td.long{white-space:pre-line;min-width:210px;max-width:420px}#reports .rp-preview tr.tot td{font-weight:700;background:#eef3fa}
+      #reports h4{margin:0 0 8px;font-size:13px}</style>
+    <div class="panel"><div class="heading"><div><h2>Reports &amp; Excel export</h2><p class="muted">Fixed reports give ready-to-submit formats in one click. Dynamic report builder is a separate workspace where you pick any fields, multi-field grouping, period and filters yourself. Downloads a formatted .xlsx file; nothing overwrites your Google Sheet.</p></div></div>
+    <div class="rp-mode" role="tablist"><button type="button" role="tab" data-mode="standard">Fixed reports</button><button type="button" role="tab" data-mode="custom">Dynamic report builder</button></div>
+    <div id="rpStd">
+      <div class="rp-cards" id="rpCards">${STANDARD.map(r => `<button type="button" class="rp-card" data-std="${r.key}"><b>${html(r.label)}</b><span>${html(r.short)}</span></button>`).join('')}</div>
+      <p class="rp-desc" id="rpStdDesc"></p>
+      <div class="rp-grid">${periodFields('rpS')}</div>
+      <div class="rp-bar"><button type="button" class="secondary" id="rpCustomise" style="padding:4px 10px;font-size:12.5px">Open in Dynamic report builder →</button></div>
+    </div>
+    <div id="rpCustom">
+      <div class="rp-grid">
+        <div class="field"><label for="rpType">Report</label><select id="rpType">${Object.entries(REPORTS).map(([k, v]) => `<option value="${k}">${html(v.label)}</option>`).join('')}</select></div>
+        ${periodFields('rp')}
+        <div class="field"><label for="rpSheet">Sheet tab</label><select id="rpSheet"></select></div>
+        <div class="field"><label for="rpTopic">Program / topic</label><select id="rpTopic"></select></div>
+        <div class="field"><label for="rpStatus">Status</label><select id="rpStatus"></select></div>
+        <div class="field"><label for="rpSearch">Keyword search</label><input id="rpSearch" placeholder="Project, description, remark…"></div>
+      </div>
+      <div class="rp-opts" id="rpOpts"></div>
+      <div class="rp-bar"><label style="display:inline-flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="rpOnlyHours"> Only rows with hours</label><label style="display:inline-flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="rpExtra"> Add extra summary sheets (by program, month, date)</label><button type="button" class="secondary" id="rpSave">Save as my default</button><button type="button" class="secondary" id="rpReset">Reset</button></div>
+    </div>
+    <div class="rp-bar"><span class="muted" id="rpCount"></span><button type="button" id="rpDownload">⬇ Download Excel (.xlsx)</button><span id="rpMsg" class="muted" role="status" aria-live="polite"></span></div>
+    <h4>Preview <span class="muted" id="rpPreviewNote" style="font-weight:400"></span></h4><div class="rp-preview" id="rpPreview"></div></div>`;
+
+    sec.addEventListener('change', onChange);
+    sec.addEventListener('input', e => { if (e.target.matches('#rpSearch')) onChange(e); });
+    sec.querySelector('.rp-mode').onclick = e => { const b = e.target.closest('[data-mode]'); if (!b || b.dataset.mode === mode) return; mode = b.dataset.mode; try { localStorage.setItem(MODE_STORE, mode); } catch {} msg(''); apply(); };
+    $('rpCards').onclick = e => { const b = e.target.closest('[data-std]'); if (!b) return; s.report = b.dataset.std; if (s.report === 'monthly_rollup' && (!s.period || s.period === 'month')) s.period = 'all'; try { localStorage.setItem(STD_STORE, JSON.stringify(s)); } catch {} msg(''); apply(); };
+    $('rpCustomise').onclick = () => { const def = stdDef(); o = { ...o, sheet: '', topic: '', status: '', search: '', onlyHours: false, includeSummary: false, ...def.o(), period: s.period || 'month', month: s.month, fromMonth: s.fromMonth, toMonth: s.toMonth, from: s.from, to: s.to }; mode = 'custom'; try { localStorage.setItem(MODE_STORE, mode); } catch {} apply(); msg(`Copied "${def.label}" into the dynamic builder.`); };
+    $('rpDownload').onclick = exportNow;
+    $('rpSave').onclick = () => { try { localStorage.setItem(STORE, JSON.stringify(o)); msg('Saved as your default builder view.'); } catch {} };
+    $('rpReset').onclick = () => { o = { ...DEFAULTS }; try { localStorage.removeItem(STORE); } catch {} apply(); };
+    mounted = true;
+  }
+
+  function msg(t, err = false) { const el = $('rpMsg'); if (el) { el.textContent = t || ''; el.style.color = err ? '#a33b1f' : ''; } }
+  const sel = (id, values, cur, ph) => { const el = $(id); el.innerHTML = `<option value="">${html(ph)}</option>` + values.map(v => `<option${norm(v) === norm(cur) ? ' selected' : ''} value="${html(v)}">${html(v)}</option>`).join(''); };
+  const checks = (name, list, chosen) => `<div class="rp-checks" data-checks="${name}">${list.map(([k, l]) => `<label class="${chosen.includes(k) ? 'on' : ''}"><input type="checkbox" value="${k}" ${chosen.includes(k) ? 'checked' : ''}>${html(l)}</label>`).join('')}</div>`;
+  const groupChecks = chosen => `<div class="rp-checks" data-groups="1">${Object.entries(GROUPS).map(([k, v]) => { const i = chosen.indexOf(k); return `<label class="${i >= 0 ? 'on' : ''}"><input type="checkbox" value="${k}" ${i >= 0 ? 'checked' : ''}>${i >= 0 ? `<b class="rp-ord">${i + 1}</b>` : ''}${html(v.label)}</label>`; }).join('')}</div>`;
+  const allDef = k => `<button type="button" class="secondary" data-all="${k}" style="padding:2px 8px;font-size:12px">All</button> <button type="button" class="secondary" data-def="${k}" style="padding:2px 8px;font-size:12px">Default</button>`;
+
+  function opts() {
+    if (o.type === 'effort') return `<div class="rp-grid" style="margin-bottom:10px"><div class="field"><label for="rpEffBy">Summarize one row per</label><select id="rpEffBy"><option value="topic" ${o.groupEffortBy !== 'project' ? 'selected' : ''}>Program / topic (groups related tasks)</option><option value="project" ${o.groupEffortBy === 'project' ? 'selected' : ''}>Exact Project cell text</option></select></div></div><h4>Columns ${allDef('effortColumns')}</h4>${checks('effortColumns', EFF.map(c => [c.key, c.label]), o.effortColumns)}`;
+    if (o.type === 'timesheet') return `<div class="rp-grid"><div class="field"><label for="rpRows">Rows</label><select id="rpRows"><option value="topic" ${o.rowsBy === 'topic' ? 'selected' : ''}>Program / topic</option><option value="project" ${o.rowsBy === 'project' ? 'selected' : ''}>Exact Project / task</option><option value="month" ${o.rowsBy === 'month' ? 'selected' : ''}>Month</option></select></div><div class="field"><label for="rpCols">Columns</label><select id="rpCols"><option value="day" ${o.columnsBy === 'day' ? 'selected' : ''}>Each day</option><option value="week" ${o.columnsBy === 'week' ? 'selected' : ''}>Each week</option><option value="month" ${o.columnsBy === 'month' ? 'selected' : ''}>Each month</option></select></div></div>`;
+    if (o.type === 'summary') return `<p class="muted" style="margin:0 0 8px;font-size:12.5px">Click fields in the exact column order you want (1, 2, 3…), then select the totals or notes to display.</p><h4>Group rows by <button type="button" class="secondary" data-greset="def" style="padding:2px 8px;font-size:12px">Default</button> <button type="button" class="secondary" data-greset="clear" style="padding:2px 8px;font-size:12px">Clear</button></h4>${groupChecks(o.groups || [])}<h4 style="margin-top:10px">Show values</h4>${checks('measures', Object.entries(MEASURES), o.measures)}`;
+    return `<h4>Columns ${allDef('columns')}</h4>${checks('columns', DETAIL.map(c => [c.key, c.label]), o.columns)}`;
+  }
+
+  function fillPeriod(p, st, today) {
+    const v = periodOf(st, today);
+    $(p + 'Period').value = v.period; $(p + 'Month').value = v.month; $(p + 'FromMonth').value = v.fromMonth; $(p + 'ToMonth').value = v.toMonth; $(p + 'From').value = v.from; $(p + 'To').value = v.to;
+    $(p + 'MonthField').classList.toggle('hidden', v.period !== 'month');
+    $(p + 'FromMonthField').classList.toggle('hidden', v.period !== 'months'); $(p + 'ToMonthField').classList.toggle('hidden', v.period !== 'months');
+    $(p + 'FromField').classList.toggle('hidden', v.period !== 'range'); $(p + 'ToField').classList.toggle('hidden', v.period !== 'range');
+  }
+
+  function activeDefaultMonth(d) {
+    if (d.tabs?.length) {
+      for (let i = d.tabs.length - 1; i >= 0; i--) if (d.tabs[i].entries_count > 0 && d.tabs[i].month) return d.tabs[i].month;
+      if (d.tabs[d.tabs.length - 1].month) return d.tabs[d.tabs.length - 1].month;
+    }
+    return (d.today || isoOf(new Date())).slice(0, 7);
+  }
+
+  function apply() {
+    if (!mounted) return;
+    const d = api.getData(), defM = activeDefaultMonth(d), today = d.today || isoOf(new Date());
+    if (!s.month) s.month = defM;
+    if (!o.month) o.month = defM;
+    document.querySelectorAll('#reports [data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+    $('rpStd').classList.toggle('hidden', mode !== 'standard');
+    $('rpCustom').classList.toggle('hidden', mode !== 'custom');
+    if (mode === 'standard') {
+      const def = stdDef();
+      document.querySelectorAll('#rpCards [data-std]').forEach(b => b.classList.toggle('on', b.dataset.std === def.key));
+      $('rpStdDesc').innerHTML = '<b>Output:</b> ' + html(def.desc);
+      fillPeriod('rpS', s, today);
+    } else {
+      $('rpType').value = o.type;
+      sel('rpSheet', (d.tabs || []).map(t => text(t.sheet_name)), o.sheet, 'All timesheet tabs');
+      sel('rpTopic', d.topics || [], o.topic, 'All programs / topics');
+      sel('rpStatus', [...(d.statuses || []), '(Not recorded)'], o.status, 'All statuses');
+      $('rpSearch').value = o.search || '';
+      $('rpExtra').checked = !!o.includeSummary;
+      $('rpOnlyHours').checked = !!o.onlyHours;
+      fillPeriod('rp', o, today);
+      $('rpOpts').innerHTML = opts();
+      $('rpOpts').querySelectorAll('[data-all],[data-def]').forEach(b => b.onclick = () => { const k = b.dataset.all || b.dataset.def, [cat, def] = CATALOG[k]; o[k] = b.dataset.all ? cat.map(c => c.key) : def.slice(); apply(); });
+      $('rpOpts').querySelectorAll('[data-greset]').forEach(b => b.onclick = () => { o.groups = b.dataset.greset === 'def' ? ['month', 'topic'] : []; apply(); });
+    }
+    preview();
+  }
+
+  function current() {
+    const d = api.getData(), today = d.today || isoOf(new Date());
+    if (mode === 'standard') {
+      const def = stdDef();
+      return { ...NEUTRAL, ...def.o(), ...periodOf(s, today), std: def.key, label: def.label };
+    }
+    return { ...o, ...periodOf(o, today) };
+  }
+
+  function onChange(e) {
+    const t = e.target;
+    if (t.closest('[data-groups]')) { const cur = (o.groups || []).filter(k => GROUPS[k]); o.groups = t.checked ? [...cur.filter(k => k !== t.value), t.value] : cur.filter(k => k !== t.value); t.closest('[data-groups]').outerHTML = groupChecks(o.groups); return schedule(); }
+    if (t.closest('[data-checks]')) { const box = t.closest('[data-checks]'), k = box.dataset.checks; const order = (CATALOG[k]?.[0] || Object.keys(MEASURES).map(key => ({ key }))).map(c => c.key); o[k] = order.filter(x => box.querySelector(`input[value="${x}"]`)?.checked); t.closest('label').classList.toggle('on', t.checked); return schedule(); }
+    const smap = { rpSPeriod: 'period', rpSMonth: 'month', rpSFromMonth: 'fromMonth', rpSToMonth: 'toMonth', rpSFrom: 'from', rpSTo: 'to' };
+    if (smap[t.id]) { s[smap[t.id]] = t.value; try { localStorage.setItem(STD_STORE, JSON.stringify(s)); } catch {} if (t.id === 'rpSPeriod') return apply(); return schedule(); }
+    const map = { rpType: 'type', rpPeriod: 'period', rpMonth: 'month', rpFromMonth: 'fromMonth', rpToMonth: 'toMonth', rpFrom: 'from', rpTo: 'to', rpSheet: 'sheet', rpTopic: 'topic', rpStatus: 'status', rpSearch: 'search', rpRows: 'rowsBy', rpCols: 'columnsBy', rpEffBy: 'groupEffortBy' };
+    if (map[t.id]) { o[map[t.id]] = t.value; if (['rpType', 'rpPeriod'].includes(t.id)) return apply(); return schedule(); }
+    if (t.id === 'rpExtra') { o.includeSummary = t.checked; return schedule(); }
+    if (t.id === 'rpOnlyHours') { o.onlyHours = t.checked; return schedule(); }
+  }
+  function schedule() { clearTimeout(timer); timer = setTimeout(preview, 180); }
+
+  function problem(c) {
+    if (c.period === 'range' && c.from && c.to && c.from > c.to) return '“From” must be on or before “To”.';
+    if (c.period === 'months' && c.fromMonth > c.toMonth) return '“From month” must be on or before “To month”.';
+    if (c.type === 'summary' && !(c.groups && c.groups.length)) return 'Select at least one group field.';
+    if (c.type === 'summary' && !(c.measures && c.measures.length)) return 'Select at least one value to show.';
+    if ((c.type === 'detail' && !c.columns.length) || (c.type === 'effort' && !c.effortColumns.length)) return 'Select at least one column.';
+    return '';
+  }
+
+  const cellText = (v, col) => { if (col.type === 'date' && ISO.test(v)) return v.split('-').reverse().join('-'); const x = String(v ?? ''); return col.type === 'long' && x.length > 180 ? x.slice(0, 180) + '…' : x; };
+  function preview() {
+    if (!mounted || !$('rpPreview')) return;
+    const c = current(), bad = problem(c);
+    if (bad) { $('rpPreview').innerHTML = `<p class="empty">${html(bad)}</p>`; $('rpCount').textContent = ''; $('rpDownload').disabled = true; last = null; return; }
+    last = build(api.getData(), c, { preview: true });
+    const m = last.main, shown = m.rows.slice(0, 30);
+    const row = (r, cls) => `<tr class="${cls}">${r.map((v, j) => `<td class="${m.columns[j]?.type === 'long' ? 'long' : ''}">${html(cellText(v, m.columns[j] || {}))}</td>`).join('')}</tr>`;
+    $('rpCount').textContent = `${m.rows.length - (m.boldRows?.size || 0)} rows · ${last.acts} entries · ${last.hours} h · ${last.sheetCount} sheets`;
+    $('rpPreviewNote').textContent = (m.rows.length > 30 ? `first 30 of ${m.rows.length} rows` : '') + (last.note ? ' · ' + last.note : '');
+    $('rpPreview').innerHTML = m.rows.length ? `<table><thead><tr>${m.columns.map(x => `<th>${html(x.label)}</th>`).join('')}</tr></thead><tbody>${shown.map((r, i) => row(r, m.boldRows?.has(i) ? 'tot' : '')).join('')}${m.rows.length > 30 && m.boldRows?.has(m.rows.length - 1) ? row(m.rows[m.rows.length - 1], 'tot') : ''}</tbody></table>` : '<p class="empty">No timesheet entries for this selection.</p>';
+    $('rpDownload').disabled = !m.rows.length;
+  }
+
+  async function exportNow() {
+    preview(); if (!last) return;
+    const c = current();
+    try {
+      msg('Building Excel file…');
+      const full = build(api.getData(), c, { preview: false });
+      const bytes = await TimesheetXlsx.build(full.sheets);
+      const when = c.period === 'month' ? c.month : c.period === 'months' ? `${c.fromMonth}_to_${c.toMonth}` : c.period === 'range' ? `${c.from}_to_${c.to}` : 'All-time';
+      const kind = { effort: 'Program-Effort', detail: 'Daily-Timesheet', timesheet: 'Calendar-Timesheet', summary: 'Summary' }[c.type] || 'Report';
+      const name = `Timesheet-${kind}-${when}.xlsx`.replace(/-+/g, '-');
+      await api.exportFile({ filename: name, base64: TimesheetXlsx.base64(bytes) });
+      msg(`Downloaded ${name} (${Math.max(1, Math.round(bytes.length / 1024))} KB).`);
+    } catch (e) { msg(e.message || String(e), true); }
+  }
+
+  function refresh() { if (mounted && !$('reports').classList.contains('hidden')) apply(); }
+  return { mount, refresh, build, REPORTS, DETAIL, EFF, GROUPS, MEASURES, STANDARD };
+})();
+
+globalThis.TimesheetXlsx = TimesheetXlsx;
+globalThis.TimesheetReports = TimesheetReports;
+if (typeof module !== 'undefined') module.exports = { TimesheetXlsx, TimesheetReports };
+
+</script>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#152336;background:#f2f5fa;font-size:14px;--navy:#0f2b24;--navy-2:#1e4d3f;--blue:#1d6b52;--blue-dark:#15533f;--accent:#2463eb;--teal:#0d9488;--emerald:#15803d;--amber:#b45309;--line:#dde5f0;--line-soft:#edf1f7;--muted:#5e7087;--ease-out:cubic-bezier(.23,1,.32,1)}
+*{box-sizing:border-box}body{margin:0;-webkit-font-smoothing:antialiased}button,input,select,textarea{font:inherit}
+button,a.btn{cursor:pointer;border:0;background:var(--blue);color:#fff;border-radius:8px;font-weight:650;padding:8px 14px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:background-color .15s ease,color .15s ease,border-color .15s ease,box-shadow .15s ease,transform .14s var(--ease-out),opacity .15s ease}
+button:not(:disabled):active{transform:scale(.98)}button:disabled{opacity:.48;cursor:default}
+button.secondary{background:#eef3f9;color:#1f3d63;border:1px solid #d9e3f0}
+button.danger{background:#fff1f0;color:#a32c24;border:1px solid #f2c3bf}
+@media(hover:hover) and (pointer:fine){button:not(:disabled):hover{background:var(--blue-dark)}button.secondary:not(:disabled):hover{background:#e3ecf8;border-color:#c4d4e9}button.danger:not(:disabled):hover{background:#fde2e0}}
+/* Frozen header + navigation bar */
+.app-chrome{position:sticky;top:0;z-index:500;background:#fff;transition:box-shadow .18s ease}
+.app-chrome.is-scrolled{box-shadow:0 8px 24px -8px rgba(15,39,68,.16)}
+header{background:linear-gradient(135deg,#103128 0%,#1f5746 100%);color:#fff;padding:10px clamp(12px,1.5vw,24px);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header h1{font-size:17.5px;margin:0;font-weight:750;letter-spacing:-.3px;line-height:1.15}
+.brand{display:flex;align-items:center;gap:10px}
+.brandmark{background:linear-gradient(145deg,#22a06b,#15734d);color:#fff;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:800;font-size:14.5px;box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.sub{color:#b7dfd0;font-size:11.5px;margin-top:1px}
+.head-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.head-pill{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.2);color:#ecfdf5;padding:4px 10px;border-radius:999px;font-weight:600;font-variant-numeric:tabular-nums}
+.nav{display:flex;align-items:center;gap:5px;padding:7px clamp(10px,1.4vw,24px);background:rgba(255,255,255,.93);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}
+.nav button{background:transparent;color:#4c6079;border:1px solid transparent;padding:7px 12px;font-size:13px;font-weight:600;border-radius:8px;white-space:nowrap;flex-shrink:0}
+@media(hover:hover) and (pointer:fine){.nav button:not(:disabled):not(.active):hover{background:#f1f5fb;color:#15382c}}
+.nav button.active{background:#eaf7f1;color:#146348;border-color:#bce3d1;font-weight:700}
+.nav button.secondary{background:#f3f6fb;color:#213f66;border-color:#d8e2ef}
+.nav .spacer{flex:1;min-width:6px}
+@media(prefers-reduced-transparency:reduce){.nav{background:#fff;backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+.shell{width:100%;max-width:1620px;margin:0 auto;padding:14px clamp(10px,1.4vw,24px) 26px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:0 1px 3px rgba(15,39,68,.04),0 6px 18px -10px rgba(15,39,68,.06);margin-bottom:16px}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+h2,h3,h4,p{margin:0}h2{font-size:20px;font-weight:750;letter-spacing:-.45px;color:#0f243d}h3{font-size:15.5px;font-weight:700;letter-spacing:-.2px;color:#132a46}
+.muted{font-size:12px;color:var(--muted);line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:11.5px;font-weight:650;color:#42556d}
+.field input,.field select,.field textarea,input,select{padding:8px 10px;border:1px solid #cbd6e4;background:#fff;color:#152336;border-radius:8px;min-width:0}
+.field textarea{min-height:74px;resize:vertical}.field.wide{grid-column:span 3}.field.span2{grid-column:span 2}
+.filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap}.filters .field{min-width:130px}
+.hidden{display:none!important}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.msg{padding:9px 13px;border-radius:9px;background:#e7f6ed;border:1px solid #c3e8d1;color:#155e38;margin-bottom:12px;font-size:12.5px;font-weight:600}.msg.error{background:#fdeceb;border-color:#f5c6c2;color:#992f2b}.msg:empty{display:none}
+.data-notice{color:#935c16;background:#fff8e8;border:1px solid #f1e1bc;padding:10px 12px;border-radius:9px;font-size:12.5px;margin:10px 0}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;white-space:nowrap;background:#e8effa;color:#235089}
+.pill.done{background:#e1f5e8;color:#156938}.pill.warn{background:#fef2d6;color:#8f5d0d}.pill.teal{background:#e5f7f4;color:#0f6e64}
+.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:14px 0 8px}
+.metric{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 15px;display:flex;flex-direction:column;justify-content:space-between;min-height:110px;font-variant-numeric:tabular-nums;cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease}
+@media(hover:hover) and (pointer:fine){.metric:hover{border-color:#9dd4be;box-shadow:0 6px 16px -8px rgba(29,107,82,.2)}}
+.metric::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3.5px;border-radius:0 4px 4px 0;background:var(--bar,#1d6b52)}
+.metric.m-blue{--bar:#2463eb}.metric.m-purple{--bar:#7c3aed}.metric.m-emerald{--bar:#16a34a}.metric.m-amber{--bar:#d97706}
+.metric-top{display:flex;align-items:center;justify-content:space-between;gap:6px}.metric .label{font-size:12px;color:#4e6178;font-weight:650}
+.metric strong{font-size:27px;font-weight:800;display:block;margin:6px 0 3px;letter-spacing:-.9px;color:#0f243d;line-height:1.1}
+.metric small{color:var(--muted);font-size:11.5px;line-height:1.35;display:block}
+.metric-badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#eaf7f1;color:#146348;white-space:nowrap}
+.metric-badge.warn{background:#fef3c7;color:#92400e}.metric-badge.blue{background:#eef4ff;color:#1e4fc2}
+.mini-seg{display:flex;height:6px;border-radius:999px;overflow:hidden;background:#edf1f7;margin-top:7px;gap:1px}.mini-seg i{display:block;height:100%}
+.seg-pills{display:inline-flex;flex-wrap:wrap;gap:3px;background:#eef3f9;padding:3px;border-radius:9px;border:1px solid #dde6f2}
+.seg-pills button{background:transparent;color:#475b74;border:0;padding:5px 10px;font-size:12px;font-weight:650;border-radius:6px;box-shadow:none}
+.seg-pills button.on{background:#fff;color:#146348;box-shadow:0 1px 3px rgba(15,39,68,.1)}
+.dash-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line-soft)}
+.dash-visuals{display:grid;grid-template-columns:1.58fr 1fr;gap:16px;margin-bottom:16px;align-items:stretch}
+.dash-visuals>.panel{margin-bottom:0;display:flex;flex-direction:column}
+.viz-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.viz-stage{flex:1;min-height:215px;display:flex;flex-direction:column;justify-content:flex-start;padding-top:4px}
+.viz-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid var(--line-soft);font-size:11.5px;color:var(--muted)}
+.dyn-row{display:grid;grid-template-columns:minmax(115px,1.25fr) 2.3fr minmax(76px,auto);gap:10px;align-items:center;padding:6px 8px;border-radius:8px;font-size:12.5px;font-variant-numeric:tabular-nums;cursor:pointer}
+@media(hover:hover) and (pointer:fine){.dyn-row:hover{background:#f2faf6}}
+.dyn-lbl{font-weight:600;color:#1b314e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dyn-track{height:9px;background:#edf2f8;border-radius:999px;overflow:hidden;display:flex}
+.dyn-val{text-align:right;font-weight:700;color:#152c4a;white-space:nowrap}.dyn-val small{font-weight:500;color:var(--muted);margin-left:4px}
+.svg-chart{width:100%;height:auto;max-height:250px;overflow:visible;display:block}
+.donut-wrap{display:grid;grid-template-columns:170px 1fr;gap:14px;align-items:center;padding:6px 0}
+.donut-leg{display:flex;flex-direction:column;gap:5px;max-height:215px;overflow:auto}
+.donut-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:7px;font-size:12.5px;cursor:pointer;font-variant-numeric:tabular-nums}
+@media(hover:hover) and (pointer:fine){.donut-item:hover{background:#f2faf6}}
+.swatch{width:9px;height:9px;border-radius:3px;display:inline-block;margin-right:6px}
+.top-list{display:flex;flex-direction:column;gap:7px}
+.top-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:7px 9px;border:1px solid var(--line-soft);border-radius:9px;background:#fcfdff;font-size:12.5px}
+.top-item strong{color:#153661}.top-desc{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.tablewrap{overflow:auto;max-height:560px;border:1px solid var(--line-soft);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--line-soft);vertical-align:top}
+th{position:sticky;top:0;z-index:2;background:#f5f8fc;color:#485b73;font-weight:700;font-size:11.5px;white-space:nowrap;border-bottom:1px solid var(--line)}
+@media(hover:hover) and (pointer:fine){tbody tr:hover td{background:#f7fbf9}}
+td.desc{min-width:190px;max-width:370px;white-space:pre-wrap;overflow-wrap:anywhere}
+td:last-child{white-space:nowrap}td button{padding:5px 9px;font-size:12px}
+.cell-bar{display:flex;align-items:center;gap:8px}.cell-bar i{display:inline-block;height:6px;border-radius:999px;background:#1d6b52}
+.pagination{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:10px}
+.empty{color:var(--muted);padding:16px 0;font-size:13px}.count{font-weight:650;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.entry-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.entry-card{background:#f6faf8;border:1px solid #d5e8df;border-radius:10px;padding:11px 13px;font-variant-numeric:tabular-nums}
+.entry-card strong{display:block;font-size:20px;color:#113d2e;margin-top:3px}
+.chip-btn{padding:3px 8px;font-size:11.5px;border-radius:6px}
+/* Fast Grid */
+#fastGridWrap{overflow:auto;max-height:58vh;border:1px solid var(--line);border-radius:10px}
+#fastGridWrap table{width:max-content;min-width:100%}
+#fastGridWrap td{padding:5px;background:#fff;border-right:1px solid var(--line-soft)}
+#fastGridWrap tr.fe-dirty td{background:#fff9eb}
+#fastGridWrap input,#fastGridWrap select,#fastGridWrap textarea{padding:6px 7px;font-size:12.5px;border-radius:6px;border:1px solid #cbd6e4}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #1d6b52;outline-offset:2px}
+@media(max-width:1100px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}.dash-visuals{grid-template-columns:1fr}}
+@media(max-width:740px){.cards{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr 1fr}.field.wide,.field.span2{grid-column:span 2}.entry-cards{grid-template-columns:1fr}.donut-wrap{grid-template-columns:1fr;justify-items:center}}
+@media(max-width:520px){header{padding:9px 12px}header h1{font-size:15.5px}.cards{grid-template-columns:1fr 1fr;gap:8px}.metric strong{font-size:22px}.grid{grid-template-columns:1fr}.field.wide,.field.span2{grid-column:span 1}.shell{padding:10px 8px 20px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<div class="app-chrome" id="appChrome">
+  <header>
+    <div class="brand">
+      <div class="brandmark">TS</div>
+      <div>
+        <h1 id="wbTitle">Daily Timesheet Tracker</h1>
+        <div class="sub">Google Sheets Add-on · V1.0</div>
+      </div>
+    </div>
+    <div class="head-meta">
+      <span class="head-pill" id="headTotal">0 h total</span>
+      <span class="head-pill hidden" id="headUser"></span>
+    </div>
+  </header>
+  <nav class="nav">
+    <button data-tab="dashboard" class="active">Dashboard</button>
+    <button data-tab="records">Timesheet entries</button>
+    <button data-tab="entry">Log / edit work</button>
+    <button data-tab="fast">Fast Grid Entry</button>
+    <button data-tab="reports">Reports &amp; export</button>
+    <span class="spacer"></span>
+    <button class="secondary" id="refreshBtn" type="button">Refresh</button>
+    <button id="expandBtn" class="hidden" type="button">⛶ Full screen</button>
+  </nav>
+</div>
+
+<main class="shell">
+  <div id="startupPanel" class="panel">
+    <div class="heading" style="margin-bottom:0">
+      <div>
+        <h3 id="startupTitle">Connecting to Google Sheet…</h3>
+        <p class="muted" id="startupSub">Reading your monthly Timesheet tabs.</p>
+      </div>
+      <button type="button" class="secondary hidden" id="retryBtn">Retry</button>
+    </div>
+  </div>
+  <div id="message" role="status" class="msg"></div>
+
+  <!-- 1. EXECUTIVE DASHBOARD -->
+  <section id="dashboard" class="hidden">
+    <div class="panel">
+      <div class="dash-head">
+        <div>
+          <h2 id="dashHeading">Executive timesheet dashboard</h2>
+          <p class="muted" id="scopeLabel">Loading scope…</p>
+        </div>
+        <div class="toolbar">
+          <div class="seg-pills" id="quickPeriods">
+            <button type="button" data-qp="latest">Latest month</button>
+            <button type="button" data-qp="prev">Previous month</button>
+            <button type="button" data-qp="3m">Last 3 months</button>
+            <button type="button" data-qp="all">All time</button>
+          </div>
+          <span class="pill" id="refreshedAt" style="background:#f1f5fb;color:#475b74"></span>
+        </div>
+      </div>
+      <div class="filters">
+        <div class="field"><label for="dPeriod">Period</label><select id="dPeriod"><option value="month">One month</option><option value="months">From month – to month</option><option value="range">Date range</option><option value="all">All time</option></select></div>
+        <div class="field" id="dMonthField"><label for="dMonth">Month</label><input type="month" id="dMonth"></div>
+        <div class="field hidden" id="dFromMonthField"><label for="dFromMonth">From month</label><input type="month" id="dFromMonth"></div>
+        <div class="field hidden" id="dToMonthField"><label for="dToMonth">To month</label><input type="month" id="dToMonth"></div>
+        <div class="field hidden" id="dFromField"><label for="dFrom">From</label><input type="date" id="dFrom"></div>
+        <div class="field hidden" id="dToField"><label for="dTo">To</label><input type="date" id="dTo"></div>
+        <div class="field"><label for="dSheet">Sheet tab</label><select id="dSheet"></select></div>
+        <button type="button" id="quickLogBtn" style="margin-left:auto">+ Log today’s work</button>
+      </div>
+      <div id="dRangeWarn" class="data-notice hidden"></div>
+      <div class="cards" id="metrics"></div>
+      <div id="hygieneNotice" class="data-notice hidden"></div>
+    </div>
+
+    <div class="dash-visuals">
+      <div class="panel">
+        <div class="viz-toolbar">
+          <div>
+            <h3 id="dynTitle">Effort &amp; velocity analytics</h3>
+            <p class="muted" id="dynSub">Click any bar or slice to inspect matching entries</p>
+          </div>
+          <div class="seg-pills" id="dynViz">
+            <button type="button" data-viz="cols" class="on">Columns</button>
+            <button type="button" data-viz="bars">Bars</button>
+            <button type="button" data-viz="donut">Donut</button>
+          </div>
+        </div>
+        <div class="viz-toolbar">
+          <div class="seg-pills" id="dynDim">
+            <button type="button" data-dim="trend" class="on">Trend</button>
+            <button type="button" data-dim="topic">Programs</button>
+            <button type="button" data-dim="month">Months</button>
+            <button type="button" data-dim="dow">Day of week</button>
+            <button type="button" data-dim="status">Status</button>
+          </div>
+          <div class="seg-pills" id="dynMetric">
+            <button type="button" data-metric="hours" class="on">Effort hours</button>
+            <button type="button" data-metric="entries">Entries</button>
+            <button type="button" data-metric="days">Days worked</button>
+          </div>
+        </div>
+        <div id="dynStage" class="viz-stage"></div>
+        <div class="viz-foot"><span id="dynSummary"></span></div>
+      </div>
+
+      <div class="panel">
+        <div class="heading" style="margin-bottom:10px">
+          <div><h3>Top programs &amp; tasks</h3><p class="muted">Highest effort in the selected period</p></div>
+          <span class="count" id="topMeta"></span>
+        </div>
+        <div id="topPrograms" class="top-list"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="heading">
+        <div>
+          <h3>Monthly worksheet tabs scorecard</h3>
+          <p class="muted">Reconciles every Timesheet tab in your Google Sheet against its cell G3 formula total. Non-timesheet tabs remain untouched.</p>
+        </div>
+        <div class="toolbar">
+          <input type="month" id="newTabMonth" aria-label="Month for new tab" style="padding:6px 9px">
+          <button type="button" class="secondary" id="createTabBtn">+ Ensure month tab</button>
+        </div>
+      </div>
+      <div class="tablewrap" id="tabScorecard"></div>
+    </div>
+  </section>
+
+  <!-- 2. TIMESHEET ENTRIES -->
+  <section id="records" class="hidden">
+    <div class="panel">
+      <div class="heading">
+        <div><h2>Timesheet entries</h2><p class="muted">Search, filter, edit, duplicate, or delete rows across all monthly Timesheet tabs.</p></div>
+        <div class="toolbar">
+          <button type="button" class="secondary" id="clearRecFilters">Clear filters</button>
+          <button type="button" onclick="startNewEntry()">+ Log work</button>
+        </div>
+      </div>
+      <div class="filters">
+        <div class="field" style="flex:1;min-width:210px"><label for="rSearch">Search</label><input id="rSearch" placeholder="Project, program, description, date, remark…"></div>
+        <div class="field"><label for="rSheet">Sheet tab</label><select id="rSheet"></select></div>
+        <div class="field"><label for="rTopic">Program / topic</label><select id="rTopic"></select></div>
+        <div class="field"><label for="rStatus">Status</label><select id="rStatus"></select></div>
+        <div class="field"><label for="rFrom">From date</label><input type="date" id="rFrom"></div>
+        <div class="field"><label for="rTo">To date</label><input type="date" id="rTo"></div>
+      </div>
+      <div id="recSummary" class="toolbar" style="margin:12px 0 8px"></div>
+      <div id="deleteConfirmBar" class="data-notice hidden" role="alert"></div>
+      <div class="tablewrap" id="recordsTable"></div>
+      <div class="pagination" id="recordPager"></div>
+    </div>
+  </section>
+
+  <!-- 3. LOG / EDIT WORK -->
+  <section id="entry" class="hidden">
+    <div class="panel">
+      <div class="heading">
+        <div>
+          <h2 id="entryHeading">Log daily timesheet entry</h2>
+          <p class="muted" id="entrySub">Saves directly into the matching monthly Timesheet tab in your Google Sheet.</p>
+        </div>
+        <div class="toolbar">
+          <button type="button" class="secondary" onclick="show('fast')">Fast Grid Entry</button>
+          <button type="button" class="secondary" onclick="startNewEntry()">+ New entry</button>
+        </div>
+      </div>
+      <div id="entryCards" class="entry-cards"></div>
+      <form id="entryForm">
+        <div class="grid">
+          <div class="field">
+            <label for="fDate">Work date *</label>
+            <input type="date" id="fDate" required>
+            <span class="muted" id="targetTabHint"></span>
+          </div>
+          <div class="field span2">
+            <label for="fProject">Project / program / task *</label>
+            <input id="fProject" list="projectList" placeholder="e.g. ZAPI01 - Tax ID logic change, Smartform Creation, Item Portal…" required>
+            <datalist id="projectList"></datalist>
+          </div>
+          <div class="field wide">
+            <label for="fDesc">Description (optional details)</label>
+            <textarea id="fDesc" placeholder="Detailed steps, BAPI / CDS / Smartform objects changed, testing notes…"></textarea>
+          </div>
+          <div class="field">
+            <label for="fStart">Start time</label>
+            <input id="fStart" placeholder="e.g. 9:30 AM">
+          </div>
+          <div class="field">
+            <label for="fEnd">End time</label>
+            <input id="fEnd" placeholder="e.g. 6:00 PM">
+          </div>
+          <div class="field">
+            <label for="fHours">Effort hours *</label>
+            <input id="fHours" type="number" min="0" max="24" step="0.25" placeholder="e.g. 8.0" required>
+            <div class="toolbar" style="gap:4px;margin-top:3px">
+              <button type="button" class="secondary chip-btn" data-hchip="auto">Auto from time</button>
+              <button type="button" class="secondary chip-btn" data-hchip="-0.5">−30m break</button>
+              <button type="button" class="secondary chip-btn" data-hchip="-1">−1h lunch</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="fStatus">Status</label>
+            <input id="fStatus" list="statusList" placeholder="Completed / In Progress">
+            <datalist id="statusList"></datalist>
+          </div>
+          <div class="field span2">
+            <label for="fRemark">Remark (optional)</label>
+            <input id="fRemark" placeholder="Transport number, BAPI name, reviewer or blocker">
+          </div>
+        </div>
+        <div class="toolbar" style="margin-top:16px">
+          <button type="submit" id="saveEntryBtn">Save timesheet entry</button>
+          <button type="button" class="secondary" id="saveAndNewBtn">Save &amp; log another</button>
+          <button type="button" class="secondary" onclick="show('records')">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- 4. FAST GRID ENTRY -->
+  <section id="fast" class="hidden">
+    <div class="panel">
+      <div class="heading">
+        <div>
+          <h2>Fast Grid Entry</h2>
+          <p class="muted">Edit multiple rows inline or add a whole week of timesheet rows at once. Start &amp; End Time automatically calculate Effort Hours when left blank.</p>
+        </div>
+        <div class="toolbar">
+          <span class="pill teal" id="fastDirtyBadge">0 unsaved rows</span>
+          <button type="button" class="secondary" id="fastAdd1">+ Add row</button>
+          <button type="button" class="secondary" id="fastAdd5">+ Add 5 rows</button>
+          <button type="button" class="secondary" id="fastDiscardBtn">Discard changes</button>
+          <button type="button" id="fastSaveBtn" disabled>Save changed rows</button>
+        </div>
+      </div>
+      <div class="filters" style="margin-bottom:12px">
+        <div class="field"><label for="feSheet">Show rows from tab</label><select id="feSheet"></select></div>
+        <div class="field" style="flex:1;min-width:180px"><label for="feSearch">Filter visible rows</label><input id="feSearch" placeholder="Date, project, description…"></div>
+      </div>
+      <div id="fastGridWrap"></div>
+    </div>
+  </section>
+
+  <!-- 5. REPORTS & EXCEL EXPORT -->
+  <section id="reports" class="hidden"></section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = TimesheetCore.norm, trim = TimesheetCore.trim, round2 = TimesheetCore.round2;
+const fmtH = n => Number((Number(n) || 0).toFixed(2)).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const PALETTE = ['#1d6b52', '#2463eb', '#0d9488', '#7c3aed', '#d97706', '#0284c7', '#16a34a', '#e11d48', '#4f46e5', '#475569'];
+const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS_SHORT = TimesheetCore.MONTHS_SHORT;
+
+let wb = { tabs: [], ignored_tabs: [], entries: [], projects: [], topics: [], statuses: [], today: TimesheetCore.todayLocal(), total_hours: 0 };
+let tab = 'dashboard', saving = false, refreshing = false, initialized = false;
+let editingEntry = null, hoursTouched = false, saveAnother = false;
+let recPage = 0, pendingDeleteId = null;
+const PAGE_SIZE = 35;
+let dynCfg = { dim: 'trend', metric: 'hours', viz: 'cols' }, dashCache = null;
+const fastDrafts = new Map(); let fastSeq = 0;
+
+function msg(t = '', err = false) { $('message').textContent = t; $('message').classList.toggle('error', err); }
+function debounce(fn, ms = 200) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+function show(next) {
+  if (saving && next !== tab) return;
+  const changed = tab !== next;
+  tab = next;
+  for (const k of ['dashboard', 'records', 'entry', 'fast', 'reports']) $(k).classList.toggle('hidden', k !== next);
+  let act = null;
+  document.querySelectorAll('.nav [data-tab]').forEach(b => { const on = b.dataset.tab === next; b.classList.toggle('active', on); if (on) act = b; });
+  try { if (changed && window.scrollY > 40) window.scrollTo(0, 0); act?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch {}
+  if (next === 'dashboard') drawDashboard();
+  if (next === 'records') drawRecords();
+  if (next === 'entry') updateEntryMeta();
+  if (next === 'fast') drawFastGrid();
+  if (next === 'reports') TimesheetReports.refresh();
+}
+
+function setSelect(id, list, placeholder, keepVal = $(id).value) {
+  const el = $(id);
+  el.innerHTML = `<option value="">${esc(placeholder)}</option>` + list.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  const hit = list.find(v => norm(v) === norm(keepVal));
+  el.value = hit || '';
+}
+
+function latestMonth() {
+  for (let i = wb.tabs.length - 1; i >= 0; i--) if (wb.tabs[i].entries_count > 0 && wb.tabs[i].month) return wb.tabs[i].month;
+  return (wb.tabs.length && wb.tabs[wb.tabs.length - 1].month) || wb.today.slice(0, 7);
+}
+function shiftMonth(ym, delta) {
+  let [y, m] = ym.split('-').map(Number);
+  m += delta;
+  while (m < 1) { m += 12; y--; }
+  while (m > 12) { m -= 12; y++; }
+  return `${y}-${String(m).padStart(2, '0')}`;
+}
+function lastDayOf(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+}
+
+function applyWorkbook(next) {
+  wb = next;
+  $('wbTitle').textContent = wb.spreadsheet_title && wb.spreadsheet_title !== 'Untitled spreadsheet' ? wb.spreadsheet_title : 'Daily Timesheet Tracker';
+  $('headTotal').textContent = `${fmtH(wb.total_hours)} h across ${wb.tabs.length} tab${wb.tabs.length === 1 ? '' : 's'}`;
+  if (wb.user_email) { $('headUser').textContent = wb.user_email; $('headUser').classList.remove('hidden'); }
+  const lm = latestMonth();
+  if (!initialized) {
+    $('dPeriod').value = 'month'; $('dMonth').value = lm;
+    $('dFromMonth').value = shiftMonth(lm, -2); $('dToMonth').value = lm;
+    $('dFrom').value = lm + '-01'; $('dTo').value = lastDayOf(lm);
+    $('newTabMonth').value = wb.today.slice(0, 7);
+    $('fDate').value = wb.today;
+    initialized = true;
+  }
+  const tabNames = wb.tabs.map(t => t.sheet_name);
+  setSelect('dSheet', tabNames, 'All timesheet tabs');
+  setSelect('rSheet', tabNames, 'All timesheet tabs');
+  setSelect('rTopic', wb.topics, 'All programs / topics');
+  setSelect('rStatus', [...wb.statuses, '(Not recorded)'], 'All statuses');
+  setSelect('feSheet', tabNames, 'Latest month tab', $('feSheet').value || (tabNames[tabNames.length - 1] || ''));
+  $('projectList').innerHTML = wb.projects.map(p => `<option value="${esc(p)}"></option>`).join('');
+  $('statusList').innerHTML = wb.statuses.map(s => `<option value="${esc(s)}"></option>`).join('');
+  $('refreshedAt').textContent = 'Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (tab === 'dashboard') drawDashboard();
+  if (tab === 'records') drawRecords();
+  if (tab === 'entry') updateEntryMeta();
+  if (tab === 'fast') drawFastGrid();
+  if (tab === 'reports') TimesheetReports.refresh();
+}
+
+async function refresh(manual = false) {
+  if (refreshing || saving) return false;
+  refreshing = true; $('refreshBtn').disabled = true;
+  try {
+    const next = await GSheetsClient.read();
+    const wasInit = initialized;
+    applyWorkbook(next);
+    $('startupPanel').classList.add('hidden');
+    if (!wasInit) show(tab);
+    if (manual) msg('Synced with Google Sheet');
+    return true;
+  } catch (e) {
+    const err = e.message || String(e);
+    if (!initialized) {
+      $('startupTitle').textContent = 'Could not read Google Sheet';
+      $('startupSub').textContent = err;
+      $('retryBtn').classList.remove('hidden');
+    } else msg(err, true);
+    return false;
+  } finally {
+    refreshing = false; $('refreshBtn').disabled = false;
+  }
+}
+
+// ---- DASHBOARD & DYNAMIC ANALYTICS ----------------------------------------
+function dashBounds() {
+  const p = $('dPeriod').value;
+  if (p === 'all') return ['', ''];
+  if (p === 'range') return [$('dFrom').value, $('dTo').value];
+  if (p === 'months') { const f = $('dFromMonth').value || latestMonth(), t = $('dToMonth').value || f; return [f + '-01', lastDayOf(t)]; }
+  const m = $('dMonth').value || latestMonth();
+  return [m + '-01', lastDayOf(m)];
+}
+
+function drawDashboard() {
+  const p = $('dPeriod').value, sheetFilter = $('dSheet').value;
+  $('dMonthField').classList.toggle('hidden', p !== 'month');
+  $('dFromMonthField').classList.toggle('hidden', p !== 'months');
+  $('dToMonthField').classList.toggle('hidden', p !== 'months');
+  $('dFromField').classList.toggle('hidden', p !== 'range');
+  $('dToField').classList.toggle('hidden', p !== 'range');
+
+  const b = dashBounds();
+  const invalid = (b[0] && b[1] && b[0] > b[1]);
+  $('dRangeWarn').classList.toggle('hidden', !invalid);
+  $('dRangeWarn').textContent = 'Start date/month must be on or before end date/month.';
+  if (invalid) return;
+
+  const lm = latestMonth(), pm = shiftMonth(lm, -1), m3 = shiftMonth(lm, -2);
+  const activeQp = sheetFilter ? '' : p === 'all' ? 'all' : (p === 'month' && $('dMonth').value === lm) ? 'latest' : (p === 'month' && $('dMonth').value === pm) ? 'prev' : (p === 'months' && $('dFromMonth').value === m3 && $('dToMonth').value === lm) ? '3m' : '';
+  document.querySelectorAll('#quickPeriods [data-qp]').forEach(btn => btn.classList.toggle('on', btn.dataset.qp === activeQp));
+
+  const scoped = wb.entries.filter(e => (!sheetFilter || e.sheet_name === sheetFilter) && (!b[0] || e.sort_date >= b[0]) && (!b[1] || e.sort_date <= b[1]));
+  let totalH = 0, compH = 0, compN = 0, openH = 0, unstatedH = 0;
+  const dayMap = new Map(), topicMap = new Map(), tabSet = new Set(), hygiene = [];
+  for (const e of scoped) {
+    const h = e.hours || 0; totalH += h;
+    tabSet.add(e.sheet_name);
+    if (e.date && h > 0) dayMap.set(e.date, (dayMap.get(e.date) || 0) + h);
+    const tk = norm(e.topic || 'General');
+    const tg = topicMap.get(tk) || { topic: e.topic || 'General', hours: 0, entries: 0, days: new Set(), sample: e.project || e.description };
+    tg.hours += h; tg.entries++; if (e.date && h > 0) tg.days.add(e.date);
+    topicMap.set(tk, tg);
+    if (e.status_state === 'Completed') { compH += h; compN++; }
+    else if (e.status_state === 'Unstated') unstatedH += h;
+    else openH += h;
+    if (e.date_invalid || e.date_mismatch) hygiene.push(e);
+  }
+  totalH = round2(totalH);
+  const daysCount = dayMap.size;
+  const avgDay = daysCount ? round2(totalH / daysCount) : 0;
+  let peakDay = '', peakH = 0;
+  for (const [d, h] of dayMap) if (h > peakH) { peakH = h; peakDay = d; }
+  const topicsRanked = [...topicMap.values()].sort((a, c) => c.hours - a.hours || a.topic.localeCompare(c.topic));
+  const topProg = topicsRanked[0];
+  const topShare = topProg && totalH > 0 ? Math.round((100 * topProg.hours) / totalH) : 0;
+  const mismatchedTabs = wb.tabs.filter(t => t.total_mismatch);
+
+  $('scopeLabel').textContent = `${sheetFilter || 'All timesheet tabs'} · ${p === 'all' ? 'All time' : `${b[0] || 'start'} to ${b[1] || 'end'}`} · ${scoped.length} entries`;
+
+  const hDen = Math.max(1, totalH);
+  const statusSeg = totalH > 0 ? `<div class="mini-seg"><i style="width:${100 * compH / hDen}%;background:#16a34a"></i><i style="width:${100 * openH / hDen}%;background:#2463eb"></i><i style="width:${100 * unstatedH / hDen}%;background:#94a3b8"></i></div>` : '';
+
+  $('metrics').innerHTML =
+    `<div class="metric" data-mdrill="entries"><div class="metric-top"><span class="label">Effort logged</span><span class="metric-badge">${scoped.length} entries</span></div><strong>${fmtH(totalH)} h</strong><small>${scoped.length ? fmtH(totalH / scoped.length) + ' h avg per entry' : 'No entries in period'}</small></div>` +
+    `<div class="metric m-blue" data-mdrill="trend"><div class="metric-top"><span class="label">Days worked</span><span class="metric-badge blue">${avgDay ? fmtH(avgDay) + ' h/day' : '0 h/day'}</span></div><strong>${daysCount}</strong><small>${peakDay ? `Peak: ${peakDay} (${fmtH(peakH)} h)` : 'No dated hours'}</small></div>` +
+    `<div class="metric m-purple" data-mdrill="topics"><div class="metric-top"><span class="label">Programs &amp; tasks</span>${topShare ? `<span class="metric-badge">${topShare}% top</span>` : ''}</div><strong>${topicsRanked.length}</strong><small>${esc(topProg ? `Top: ${topProg.topic} (${fmtH(topProg.hours)} h)` : 'No programs in period')}</small></div>` +
+    `<div class="metric m-emerald" data-mdrill="completed"><div class="metric-top"><span class="label">Completion status</span><span class="metric-badge">${scoped.length ? Math.round(100 * compN / scoped.length) : 0}% marked</span></div><strong>${fmtH(compH)} h</strong><div><small>${compN} completed · ${scoped.length - compN} open/unstated</small>${statusSeg}</div></div>` +
+    `<div class="metric ${mismatchedTabs.length || hygiene.length ? 'm-amber' : ''}" data-mdrill="tabs"><div class="metric-top"><span class="label">Sheet sync &amp; health</span><span class="metric-badge ${mismatchedTabs.length ? 'warn' : ''}">${mismatchedTabs.length ? mismatchedTabs.length + ' G3 diff' : '✓ G3 synced'}</span></div><strong>${tabSet.size} <span style="font-size:15px;font-weight:600;color:#64748b">/ ${wb.tabs.length} tabs</span></strong><small>${hygiene.length ? `${hygiene.length} row date${hygiene.length === 1 ? '' : 's'} to verify` : 'All dates & formulas clean'}</small></div>`;
+
+  $('metrics').querySelectorAll('[data-mdrill]').forEach(card => card.onclick = () => {
+    const k = card.dataset.mdrill;
+    if (k === 'entries') { $('rFrom').value = b[0]; $('rTo').value = b[1]; $('rSheet').value = sheetFilter; show('records'); }
+    else if (k === 'trend') { dynCfg.dim = 'trend'; dynCfg.viz = 'cols'; renderDynChart(); }
+    else if (k === 'topics') { dynCfg.dim = 'topic'; dynCfg.viz = 'bars'; renderDynChart(); }
+    else if (k === 'completed') { $('rStatus').value = 'Completed'; $('rFrom').value = b[0]; $('rTo').value = b[1]; show('records'); }
+    else { $('tabScorecard').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+  });
+
+  if (hygiene.length) {
+    const badDate = hygiene.filter(e => e.date_invalid);
+    $('hygieneNotice').classList.remove('hidden');
+    $('hygieneNotice').innerHTML = `<strong>Sheet date check:</strong> ${badDate.length ? `${badDate.length} unparsed date (${esc(badDate[0].date_raw)} on ${esc(trim(badDate[0].sheet_name))} row ${badDate[0].sheet_row}) — kept in its tab month so hours match G3.` : `${hygiene.length} entry date(s) belong to an earlier month than their tab title.`} <button type="button" class="secondary chip-btn" id="fixFirstHygiene" style="margin-left:6px">Inspect &amp; edit</button>`;
+    $('fixFirstHygiene').onclick = () => openEditEntry((badDate[0] || hygiene[0]).id);
+  } else $('hygieneNotice').classList.add('hidden');
+
+  // Top 6 programs card
+  const top6 = topicsRanked.slice(0, 6);
+  $('topMeta').textContent = top6.length ? `Top ${top6.length} of ${topicsRanked.length}` : '';
+  $('topPrograms').innerHTML = top6.length ? top6.map(g =>
+    `<div class="top-item"><div style="min-width:0"><strong>${esc(g.topic)}</strong> <span class="pill" style="padding:1px 6px;font-size:10px">${g.days.size}d · ${g.entries}x</span><div class="top-desc">${esc(g.sample || '')}</div></div><strong style="color:#146348;white-space:nowrap">${fmtH(g.hours)} h</strong><button type="button" class="secondary chip-btn" data-tfilter="${esc(g.topic)}">View</button></div>`
+  ).join('') : '<p class="empty">No logged tasks in this period.</p>';
+  $('topPrograms').querySelectorAll('[data-tfilter]').forEach(btn => btn.onclick = () => {
+    $('rTopic').value = btn.dataset.tfilter; $('rFrom').value = b[0]; $('rTo').value = b[1]; $('rSheet').value = sheetFilter; recPage = 0; show('records');
+  });
+
+  // Monthly tabs scorecard
+  const maxTabH = Math.max(1, ...wb.tabs.map(t => t.hours));
+  $('tabScorecard').innerHTML = wb.tabs.length ? `<table><thead><tr><th>Worksheet tab</th><th>Month</th><th>Entries</th><th>Days worked</th><th>Avg / day</th><th>Computed hours</th><th>Sheet G3 total</th><th>Formula status</th><th>Action</th></tr></thead><tbody>${wb.tabs.slice().reverse().map(t =>
+    `<tr><td><strong>${esc(trim(t.sheet_name))}</strong></td><td>${esc(t.month_label)}</td><td>${t.entries_count}</td><td>${t.days_worked}</td><td>${t.days_worked ? fmtH(t.hours / t.days_worked) + ' h' : '—'}</td><td><div class="cell-bar"><strong>${fmtH(t.hours)} h</strong><i style="width:${Math.round(55 * t.hours / maxTabH)}px"></i></div></td><td>${t.sheet_total !== null ? fmtH(t.sheet_total) + ' h' : '—'}</td><td>${t.total_mismatch ? `<span class="pill warn">Diff (${fmtH(t.hours - t.sheet_total)} h)</span>` : `<span class="pill done">✓ Exact match</span>`}</td><td><div class="toolbar" style="flex-wrap:nowrap"><button type="button" class="secondary" data-tabview="${esc(t.sheet_name)}">View rows</button><button type="button" data-tablog="${esc(t.month)}">+ Log</button></div></td></tr>`
+  ).join('')}</tbody></table>` : '<p class="empty">No Timesheet tabs found.</p>';
+  $('tabScorecard').querySelectorAll('[data-tabview]').forEach(b2 => b2.onclick = () => { $('rSheet').value = b2.dataset.tabview; $('rFrom').value = ''; $('rTo').value = ''; recPage = 0; show('records'); });
+  $('tabScorecard').querySelectorAll('[data-tablog]').forEach(b2 => b2.onclick = () => { const ym = b2.dataset.tablog; startNewEntry(ym ? (ym === wb.today.slice(0, 7) ? wb.today : ym + '-01') : wb.today); });
+
+  dashCache = { scoped, b, sheetFilter };
+  renderDynChart();
+}
+
+function buildDynSeries() {
+  const { scoped, b } = dashCache || { scoped: [], b: ['', ''] };
+  const { dim, metric } = dynCfg;
+  const valOf = g => metric === 'hours' ? round2(g.hours) : metric === 'days' ? g.days.size : g.entries;
+
+  if (dim === 'trend') {
+    const dated = scoped.filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date));
+    let d0 = b[0] || dated[0]?.date, d1 = b[1] || dated[dated.length - 1]?.date;
+    if (!d0 || !d1 || d0 > d1) return { items: [], isTrend: true, unit: metric === 'hours' ? 'h' : '', sub: 'No dated entries' };
+    const span = Math.max(1, Math.round((Date.parse(d1) - Date.parse(d0)) / 86400000) + 1);
+    const bucket = span <= 45 ? 'day' : span <= 180 ? 'week' : 'month';
+    const keyOf = iso => { if (bucket === 'day') return iso; if (bucket === 'month') return iso.slice(0, 7); const d = new Date(iso + 'T00:00:00Z'), k = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - k); return d.toISOString().slice(0, 10); };
+    const lblOf = k => bucket === 'day' ? `${k.slice(8, 10)} ${MONTHS_SHORT[+k.slice(5, 7) - 1]}` : bucket === 'week' ? `Wk ${k.slice(8, 10)} ${MONTHS_SHORT[+k.slice(5, 7) - 1]}` : `${MONTHS_SHORT[+k.slice(5, 7) - 1]} '${k.slice(2, 4)}`;
+    const map = new Map();
+    const ensure = k => { if (!map.has(k)) map.set(k, { key: k, label: lblOf(k), hours: 0, entries: 0, days: new Set() }); return map.get(k); };
+    if (bucket === 'day') { for (let d = new Date(d0 + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= d1; d.setUTCDate(d.getUTCDate() + 1)) ensure(d.toISOString().slice(0, 10)); }
+    else if (bucket === 'week') { for (let d = new Date(keyOf(d0) + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= d1; d.setUTCDate(d.getUTCDate() + 7)) ensure(d.toISOString().slice(0, 10)); }
+    else { for (let d = new Date(Date.UTC(+d0.slice(0, 4), +d0.slice(5, 7) - 1, 1)); d.toISOString().slice(0, 7) <= d1.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) ensure(d.toISOString().slice(0, 7)); }
+    for (const e of dated) { const g = ensure(keyOf(e.date)); g.hours += e.hours || 0; g.entries++; if (e.hours > 0) g.days.add(e.date); }
+    const items = [...map.values()].sort((a, c) => a.key.localeCompare(c.key)).map(g => ({ key: g.key, label: g.label, v: valOf(g), drill: bucket === 'day' ? { date: g.key } : bucket === 'month' ? { month: g.key } : null }));
+    return { items, isTrend: true, unit: metric === 'hours' ? 'h' : '', sub: `Timeline grouped by ${bucket} (${items.length} ${bucket}${items.length === 1 ? '' : 's'})` };
+  }
+
+  const map = new Map();
+  for (const e of scoped) {
+    let rawKey = '', label = '', drill = null;
+    if (dim === 'topic') { label = e.topic || 'General'; rawKey = norm(label); drill = { topic: label }; }
+    else if (dim === 'month') { rawKey = e.month || '0000-00'; label = TimesheetCore.monthLabel(e.month); drill = { month: e.month }; }
+    else if (dim === 'dow') { const idx = /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? new Date(e.date + 'T00:00:00Z').getUTCDay() : -1; if (idx < 0) continue; rawKey = String((idx + 6) % 7); label = DAYS_SHORT[idx]; }
+    else { label = e.status || '(Not recorded)'; rawKey = norm(label); drill = { status: label }; }
+    let g = map.get(rawKey);
+    if (!g) map.set(rawKey, g = { key: rawKey, label, hours: 0, entries: 0, days: new Set(), drill });
+    g.hours += e.hours || 0; g.entries++; if (e.date && e.hours > 0) g.days.add(e.date);
+  }
+  let list = [...map.values()].map(g => ({ key: g.key, label: g.label, v: valOf(g), drill: g.drill })).filter(x => x.v > 0);
+  if (dim === 'month' || dim === 'dow') list.sort((a, c) => a.key.localeCompare(c.key));
+  else list.sort((a, c) => c.v - a.v || a.label.localeCompare(c.label));
+  return { items: list.slice(0, 14), isTrend: dim === 'month', unit: metric === 'hours' ? 'h' : '', sub: 'Click any bar or slice to view those entries' };
+}
+
+function renderDynChart() {
+  if (!dashCache) return;
+  const ser = buildDynSeries();
+  let viz = dynCfg.viz;
+  const donutOk = !ser.isTrend || dynCfg.dim === 'month';
+  if (viz === 'donut' && !donutOk) viz = 'cols';
+  document.querySelectorAll('#dynDim [data-dim]').forEach(b => b.classList.toggle('on', b.dataset.dim === dynCfg.dim));
+  document.querySelectorAll('#dynMetric [data-metric]').forEach(b => b.classList.toggle('on', b.dataset.metric === dynCfg.metric));
+  document.querySelectorAll('#dynViz [data-viz]').forEach(b => { if (b.dataset.viz === 'donut') b.disabled = !donutOk; b.classList.toggle('on', b.dataset.viz === viz); });
+  const titles = { trend: 'Daily & monthly velocity trend', topic: 'Effort by program & project topic', month: 'Month-over-month comparison', dow: 'Work distribution by day of week', status: 'Effort by completion status' };
+  $('dynTitle').textContent = titles[dynCfg.dim] || 'Analytics';
+  $('dynSub').textContent = ser.sub;
+  const stage = $('dynStage'), items = ser.items, fmtV = v => ser.unit === 'h' ? fmtH(v) + ' h' : String(v);
+  if (!items.length || items.every(x => !x.v)) { stage.innerHTML = '<p class="empty">No matching activity for this selection.</p>'; $('dynSummary').textContent = '0 total'; return; }
+  const total = round2(items.reduce((s, x) => s + x.v, 0));
+  const activeCount = items.filter(x => x.v > 0).length;
+  $('dynSummary').innerHTML = `Total: <strong>${esc(fmtV(total))}</strong> across ${activeCount} active ${activeCount === 1 ? 'bucket' : 'buckets'}`;
+
+  if (viz === 'bars') {
+    const list = ser.isTrend ? items.filter(x => x.v > 0).slice(-14) : items.slice(0, 12);
+    const max = Math.max(1, ...list.map(x => x.v));
+    stage.innerHTML = list.map((x, i) => {
+      const pct = total > 0 ? Math.round(100 * x.v / total) + '%' : '';
+      return `<div class="dyn-row" data-didx="${i}"><span class="dyn-lbl">${esc(x.label)}</span><div class="dyn-track"><i style="width:${100 * x.v / max}%;background:${PALETTE[i % PALETTE.length]};border-radius:999px"></i></div><span class="dyn-val">${esc(fmtV(x.v))}<small>${pct}</small></span></div>`;
+    }).join('');
+    bindDynDrill(stage, list); return;
+  }
+  if (viz === 'cols') {
+    const list = items.slice(ser.isTrend ? -31 : 0, ser.isTrend ? undefined : 15), n = list.length;
+    const W = 640, H = 220, pL = 42, pR = 14, pT = 16, pB = 42, pW = W - pL - pR, pH = H - pT - pB;
+    const rawMax = Math.max(1, ...list.map(x => x.v)), niceMax = rawMax <= 5 ? 5 : Math.ceil(rawMax / 4) * 4;
+    const step = pW / Math.max(1, n), bw = Math.max(6, Math.min(34, step * 0.6));
+    const yOf = v => pT + pH - (v / niceMax) * pH;
+    const grids = [0, .25, .5, .75, 1].map(f => { const y = pT + pH * (1 - f), val = Number((niceMax * f).toFixed(1)); return `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#e8eef6"/><text x="${pL - 6}" y="${y + 3.5}" text-anchor="end" font-size="10" fill="#64748b">${val}${ser.unit === 'h' && f === 1 ? 'h' : ''}</text>`; }).join('');
+    const nonZero = list.filter(x => x.v > 0);
+    const avg = nonZero.length > 1 ? total / nonZero.length : 0, avgY = avg > 0 ? yOf(avg) : 0;
+    const skip = Math.ceil(n / 11);
+    const pts = [];
+    const bars = list.map((x, i) => {
+      const cx = pL + step * i + step / 2, y = yOf(x.v), h = Math.max(x.v > 0 ? 2 : 0, pT + pH - y);
+      if (x.v > 0) pts.push(`${cx.toFixed(1)},${y.toFixed(1)}`);
+      const lbl = (i % skip === 0 || i === n - 1) ? `<text x="${cx}" y="${H - pB + 15}" text-anchor="middle" font-size="10" fill="#475569">${esc(x.label.length > 11 ? x.label.slice(0, 10) + '…' : x.label)}</text>` : '';
+      return `<g style="cursor:pointer" data-didx="${i}"><title>${esc(x.label)}: ${esc(fmtV(x.v))}</title><rect x="${cx - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="3.5" fill="#1d6b52"/>${n <= 14 && x.v > 0 ? `<text x="${cx}" y="${Math.max(11, y - 4)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#134e3a">${esc(Number(x.v.toFixed(1)))}</text>` : ''}${lbl}</g>`;
+    }).join('');
+    const line = ser.isTrend && pts.length > 1 ? `<polyline fill="none" stroke="#0f2b24" stroke-opacity=".34" stroke-width="1.75" points="${pts.join(' ')}"/>` : '';
+    const avgLine = avg > 0 ? `<line x1="${pL}" y1="${avgY}" x2="${W - pR}" y2="${avgY}" stroke="#94a3b8" stroke-dasharray="3 3"/>` : '';
+    stage.innerHTML = `<svg class="svg-chart" viewBox="0 0 ${W} ${H}" role="img">${grids}${avgLine}${bars}${line}</svg>`;
+    bindDynDrill(stage, list); return;
+  }
+  const pos = items.filter(x => x.v > 0), top = pos.slice(0, 8);
+  if (pos.length > 8) top.push({ key: 'other', label: `Other (${pos.length - 8})`, v: round2(pos.slice(8).reduce((s, x) => s + x.v, 0)) });
+  const sum = top.reduce((s, x) => s + x.v, 0) || 1, R = 60, C = 2 * Math.PI * R; let acc = 0;
+  const arcs = top.map((x, i) => { const f = x.v / sum, len = f * C, off = -acc * C; acc += f; return `<circle style="cursor:pointer" data-didx="${i}" cx="80" cy="80" r="${R}" fill="none" stroke="${PALETTE[i % PALETTE.length]}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 1.5)} ${C}" stroke-dashoffset="${off}" transform="rotate(-90 80 80)"><title>${esc(x.label)}: ${esc(fmtV(x.v))} (${Math.round(f * 100)}%)</title></circle>`; }).join('');
+  stage.innerHTML = `<div class="donut-wrap"><svg width="160" height="160" viewBox="0 0 160 160"><circle cx="80" cy="80" r="${R}" fill="none" stroke="#edf2f8" stroke-width="22"/>${arcs}<text x="80" y="78" text-anchor="middle" font-size="17.5" font-weight="800" fill="#0f243d">${esc(ser.unit === 'h' ? fmtH(total) : String(total))}</text><text x="80" y="95" text-anchor="middle" font-size="10.5" fill="#64748b">${ser.unit === 'h' ? 'total hours' : 'total'}</text></svg><div class="donut-leg">${top.map((x, i) => `<div class="donut-item" data-didx="${i}"><span><i class="swatch" style="background:${PALETTE[i % PALETTE.length]}"></i><strong>${esc(x.label)}</strong></span><span><strong>${esc(fmtV(x.v))}</strong> <small class="muted">(${Math.round(100 * x.v / sum)}%)</small></span></div>`).join('')}</div></div>`;
+  bindDynDrill(stage, top);
+}
+
+function bindDynDrill(container, list) {
+  container.querySelectorAll('[data-didx]').forEach(el => el.onclick = () => {
+    const d = list[Number(el.dataset.didx)]?.drill; if (!d) return;
+    $('rSearch').value = ''; $('rSheet').value = dashCache?.sheetFilter || ''; $('rTopic').value = ''; $('rStatus').value = '';
+    $('rFrom').value = dashCache?.b[0] || ''; $('rTo').value = dashCache?.b[1] || '';
+    if (d.topic) $('rTopic').value = d.topic;
+    if (d.status) $('rStatus').value = d.status;
+    if (d.date) { $('rFrom').value = d.date; $('rTo').value = d.date; }
+    if (d.month) { $('rFrom').value = d.month + '-01'; $('rTo').value = lastDayOf(d.month); }
+    recPage = 0; show('records');
+  });
+}
+
+// ---- TIMESHEET ENTRIES LIST ------------------------------------------------
+function drawRecords() {
+  const q = norm($('rSearch').value), sh = $('rSheet').value, tp = norm($('rTopic').value), st = norm($('rStatus').value), f = $('rFrom').value, t = $('rTo').value;
+  const list = wb.entries.slice().reverse().filter(e =>
+    (!sh || e.sheet_name === sh) &&
+    (!tp || norm(e.topic) === tp) &&
+    (!st || (st === '(not recorded)' ? !e.status : norm(e.status) === st)) &&
+    (!f || e.sort_date >= f) && (!t || e.sort_date <= t) &&
+    (!q || norm([e.date_raw, e.date, e.project, e.description, e.topic, e.status, e.remark, e.sheet_name].join(' ')).includes(q))
+  );
+  const totH = round2(list.reduce((s, e) => s + (e.hours || 0), 0));
+  const days = new Set(list.filter(e => e.date && e.hours > 0).map(e => e.date)).size;
+  $('recSummary').innerHTML = `<span class="pill teal">${fmtH(totH)} h total</span><span class="pill">${list.length} entries</span><span class="pill">${days} days worked</span><span class="pill done">${list.filter(e => e.status_state === 'Completed').length} completed</span>`;
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  recPage = Math.min(recPage, pages - 1);
+  const slice = list.slice(recPage * PAGE_SIZE, (recPage + 1) * PAGE_SIZE);
+  $('recordsTable').innerHTML = slice.length ? `<table><thead><tr><th>Date</th><th>Sheet tab</th><th>Project / program</th><th>Description</th><th>Time window</th><th>Hours</th><th>Status</th><th>Remark</th><th>Action</th></tr></thead><tbody>${slice.map(e => {
+    const timeTxt = [e.start_time, e.end_time].filter(Boolean).join(' – ') || '—';
+    return `<tr><td style="white-space:nowrap"><strong>${esc(e.date || e.date_raw)}</strong>${e.date_invalid ? `<div><span class="pill warn">Fix date</span></div>` : e.date_mismatch ? `<div><span class="pill warn">Tab: ${esc(e.sheet_month)}</span></div>` : ''}</td><td><span class="muted">${esc(trim(e.sheet_name))} · #${e.sheet_row}</span></td><td class="desc"><strong>${esc(e.project || '—')}</strong></td><td class="desc">${esc(e.description || '—')}</td><td style="white-space:nowrap">${esc(timeTxt)}</td><td><strong style="color:#146348">${e.hours_logged ? fmtH(e.hours) + ' h' : '—'}</strong></td><td>${e.status ? `<span class="pill ${e.status_state === 'Completed' ? 'done' : ''}">${esc(e.status)}</span>` : '<span class="muted">—</span>'}</td><td class="desc" style="min-width:120px">${esc(e.remark || '')}</td><td><div class="toolbar" style="flex-wrap:nowrap"><button type="button" data-redit="${esc(e.id)}">Edit</button><button type="button" class="secondary" data-rcopy="${esc(e.id)}">Copy</button><button type="button" class="danger" data-rdel="${esc(e.id)}">🗑</button></div></td></tr>`;
+  }).join('')}</tbody></table>` : '<p class="empty">No matching timesheet rows found.</p>';
+
+  $('recordPager').innerHTML = pages > 1 ? `<button type="button" class="secondary" id="rpPrev" ${recPage === 0 ? 'disabled' : ''}>Previous</button><span class="count">${recPage * PAGE_SIZE + 1}–${Math.min((recPage + 1) * PAGE_SIZE, list.length)} of ${list.length}</span><button type="button" class="secondary" id="rpNext" ${recPage >= pages - 1 ? 'disabled' : ''}>Next</button>` : '';
+  if ($('rpPrev')) $('rpPrev').onclick = () => { recPage--; drawRecords(); };
+  if ($('rpNext')) $('rpNext').onclick = () => { recPage++; drawRecords(); };
+
+  $('recordsTable').querySelectorAll('[data-redit]').forEach(b => b.onclick = () => openEditEntry(b.dataset.redit));
+  $('recordsTable').querySelectorAll('[data-rcopy]').forEach(b => b.onclick = () => duplicateToToday(b.dataset.rcopy));
+  $('recordsTable').querySelectorAll('[data-rdel]').forEach(b => b.onclick = () => promptDelete(b.dataset.rdel));
+}
+
+function promptDelete(id) {
+  const e = wb.entries.find(x => x.id === id); if (!e) return;
+  pendingDeleteId = id;
+  const bar = $('deleteConfirmBar');
+  bar.classList.remove('hidden');
+  bar.innerHTML = `Delete row #${e.sheet_row} on <strong>${esc(trim(e.sheet_name))}</strong> (${esc(e.date || e.date_raw)} · ${esc((e.project || e.description).slice(0, 55))} · ${fmtH(e.hours)} h)? <button type="button" class="danger chip-btn" id="confirmDelYes">Yes, delete row</button> <button type="button" class="secondary chip-btn" id="confirmDelNo">Cancel</button>`;
+  $('confirmDelNo').onclick = () => { pendingDeleteId = null; bar.classList.add('hidden'); };
+  $('confirmDelYes').onclick = async () => {
+    if (saving) return;
+    saving = true; $('confirmDelYes').disabled = true;
+    try {
+      const res = await GSheetsClient.deleteEntry({ sheet_name: e.sheet_name, sheet_row: e.sheet_row, signature: e.signature });
+      bar.classList.add('hidden'); pendingDeleteId = null;
+      if (res?.workbook) applyWorkbook(TimesheetCore.parseWorkbook(res.workbook.sheets, res.workbook));
+      else await refresh(false);
+      msg(`Deleted row #${e.sheet_row} from ${trim(e.sheet_name)}.`);
+    } catch (err) { msg(err.message || String(err), true); }
+    finally { saving = false; }
+  };
+}
+
+// ---- LOG / EDIT ENTRY FORM -------------------------------------------------
+function startNewEntry(dateIso = wb.today) {
+  editingEntry = null; hoursTouched = false;
+  $('entryForm').reset();
+  $('fDate').value = dateIso || wb.today;
+  $('fStatus').value = 'Completed';
+  $('entryHeading').textContent = 'Log daily timesheet entry';
+  $('entrySub').textContent = 'Saves directly into the matching monthly Timesheet tab in your Google Sheet.';
+  $('saveEntryBtn').textContent = 'Save timesheet entry';
+  show('entry');
+  updateEntryMeta();
+}
+
+function openEditEntry(id) {
+  const e = wb.entries.find(x => x.id === id);
+  if (!e) return msg('Entry not found. Refresh first.', true);
+  editingEntry = e; hoursTouched = true;
+  $('fDate').value = e.date || (e.sheet_month ? e.sheet_month + '-01' : wb.today);
+  $('fProject').value = e.project;
+  $('fDesc').value = e.description;
+  $('fStart').value = e.start_time;
+  $('fEnd').value = e.end_time;
+  $('fHours').value = e.hours_logged ? e.hours : '';
+  $('fStatus').value = e.status;
+  $('fRemark').value = e.remark;
+  $('entryHeading').textContent = `Edit row #${e.sheet_row} · ${trim(e.sheet_name)}`;
+  $('entrySub').textContent = e.date_invalid ? `Original raw date in sheet was "${e.date_raw}" — pick the exact date below and save to repair.` : 'Updates this exact row in your Google Sheet after verifying its current values.';
+  $('saveEntryBtn').textContent = 'Update timesheet row';
+  show('entry');
+  updateEntryMeta();
+}
+
+function duplicateToToday(id) {
+  const e = wb.entries.find(x => x.id === id); if (!e) return;
+  startNewEntry(wb.today);
+  $('fProject').value = e.project;
+  $('fDesc').value = e.description;
+  $('fStart').value = e.start_time;
+  $('fEnd').value = e.end_time;
+  $('fHours').value = e.hours_logged ? e.hours : '';
+  $('fStatus').value = e.status || 'Completed';
+  $('fRemark').value = e.remark;
+  hoursTouched = true;
+  updateEntryMeta();
+  msg('Copied task details to today — adjust time or hours and save.');
+}
+
+function autoCalcEntryHours(force = false) {
+  if (!force && hoursTouched && trim($('fHours').value) !== '') return;
+  const calc = TimesheetCore.calcDurationHours($('fStart').value, $('fEnd').value);
+  if (calc !== null) { $('fHours').value = calc; updateEntryMeta(); }
+}
+
+function updateEntryMeta() {
+  const iso = $('fDate').value || wb.today, ym = iso.slice(0, 7);
+  const resolved = TimesheetCore.resolveTargetTab(wb.tabs, ym);
+  $('targetTabHint').textContent = editingEntry
+    ? `Editing ${trim(editingEntry.sheet_name)} (row #${editingEntry.sheet_row})`
+    : (resolved?.exists ? `Target tab: ${trim(resolved.title)}` : `Will auto-create tab: ${resolved?.title || TimesheetCore.canonicalTabTitle(ym)}`);
+
+  const draftH = Number($('fHours').value) || 0;
+  const sameDaySaved = round2(wb.entries.filter(e => e.date === iso && e.id !== editingEntry?.id).reduce((s, e) => s + (e.hours || 0), 0));
+  const sameMonthSaved = round2(wb.entries.filter(e => e.month === ym && e.id !== editingEntry?.id).reduce((s, e) => s + (e.hours || 0), 0));
+  $('entryCards').innerHTML =
+    `<div class="entry-card"><span class="muted">Hours on ${esc(iso)} (incl. this form)</span><strong>${fmtH(sameDaySaved + draftH)} h</strong><span class="muted">${fmtH(sameDaySaved)} h already saved</span></div>` +
+    `<div class="entry-card"><span class="muted">${esc(TimesheetCore.monthLabel(ym))} total (incl. this form)</span><strong>${fmtH(sameMonthSaved + draftH)} h</strong><span class="muted">${fmtH(sameMonthSaved)} h already saved</span></div>` +
+    `<div class="entry-card"><span class="muted">Destination worksheet</span><strong style="font-size:15.5px;margin-top:6px">${esc(trim(editingEntry ? editingEntry.sheet_name : resolved?.title || ''))}</strong><span class="muted">${editingEntry ? 'Verified in-place update' : (resolved?.exists ? 'Appends to existing tab' : 'Clones formatted template')}</span></div>`;
+}
+
+async function submitEntryForm(ev) {
+  ev.preventDefault();
+  if (saving) return;
+  let prep;
+  try {
+    prep = TimesheetCore.prepareRow({
+      date: $('fDate').value,
+      project: $('fProject').value,
+      description: $('fDesc').value,
+      start_time: $('fStart').value,
+      end_time: $('fEnd').value,
+      hours: $('fHours').value,
+      status: $('fStatus').value,
+      remark: $('fRemark').value
+    });
+  } catch (err) { return msg(err.message, true); }
+
+  const dayOther = wb.entries.filter(e => e.date === prep.iso && e.id !== editingEntry?.id).reduce((s, e) => s + (e.hours || 0), 0);
+  if (dayOther + prep.cells[5] > 24) {
+    return msg(`Total hours on ${prep.iso} would be ${fmtH(dayOther + prep.cells[5])} h (over 24 h). Adjust Effort Hours before saving.`, true);
+  }
+
+  saving = true; $('saveEntryBtn').disabled = true; $('saveAndNewBtn').disabled = true;
+  msg('Saving to Google Sheet…');
+  try {
+    const payload = editingEntry
+      ? { mode: 'edit', sheet_name: editingEntry.sheet_name, sheet_row: editingEntry.sheet_row, signature: editingEntry.signature, move_month: false, month: prep.month, cells: prep.cells }
+      : { mode: 'add', month: prep.month, cells: prep.cells };
+    const res = await GSheetsClient.saveEntry(payload);
+    if (res?.workbook) applyWorkbook(TimesheetCore.parseWorkbook(res.workbook.sheets, res.workbook));
+    else await refresh(false);
+    const dest = trim(res?.saved_sheet || payload.sheet_name || '');
+    msg(`Saved ${fmtH(prep.cells[5])} h on ${prep.iso} to ${dest} (row #${res?.saved_row || ''}).`);
+    if (saveAnother) { saveAnother = false; startNewEntry(prep.iso); }
+    else { editingEntry = null; hoursTouched = false; $('entryForm').reset(); $('fDate').value = wb.today; $('fStatus').value = 'Completed'; show('records'); }
+  } catch (err) { msg(err.message || String(err), true); }
+  finally { saving = false; $('saveEntryBtn').disabled = false; $('saveAndNewBtn').disabled = false; saveAnother = false; }
+}
+
+// ---- FAST GRID ENTRY -------------------------------------------------------
+function updateFastBadge() {
+  const n = fastDrafts.size;
+  $('fastDirtyBadge').textContent = `${n} unsaved row${n === 1 ? '' : 's'}`;
+  $('fastSaveBtn').disabled = saving || n === 0;
+}
+
+function addFastNewRows(count = 1) {
+  const sheetName = $('feSheet').value || (wb.tabs[wb.tabs.length - 1]?.sheet_name || '');
+  const tabObj = wb.tabs.find(t => t.sheet_name === sheetName);
+  const defDate = tabObj?.month && tabObj.month !== wb.today.slice(0, 7) ? `${tabObj.month}-01` : wb.today;
+  for (let i = 0; i < count; i++) {
+    const id = `new:${++fastSeq}`;
+    fastDrafts.set(id, { mode: 'add', id, date: defDate, project: '', description: '', start_time: '', end_time: '', hours: '', status: 'Completed', remark: '' });
+  }
+  drawFastGrid();
+}
+
+function drawFastGrid() {
+  const sheetName = $('feSheet').value || (wb.tabs[wb.tabs.length - 1]?.sheet_name || '');
+  if ($('feSheet').value !== sheetName && sheetName) $('feSheet').value = sheetName;
+  const q = norm($('feSearch').value);
+  const newRows = [...fastDrafts.values()].filter(d => d.mode === 'add');
+  const existing = wb.entries.filter(e => (!sheetName || e.sheet_name === sheetName) && (!q || norm([e.date_raw, e.project, e.description, e.remark].join(' ')).includes(q)));
+
+  const renderRow = (r, isNew) => {
+    const d = fastDrafts.get(r.id) || r;
+    const dirty = fastDrafts.has(r.id);
+    return `<tr data-fid="${esc(r.id)}" class="${dirty ? 'fe-dirty' : ''}">
+      <td style="font-weight:700;white-space:nowrap">${isNew ? `<span class="pill teal">New</span>` : `#${r.sheet_row}`}${dirty ? ` <button type="button" class="secondary chip-btn" data-fundo="${esc(r.id)}" title="Undo row">↶</button>` : ''}</td>
+      <td><input type="date" data-fk="date" value="${esc(d.date || '')}" style="width:136px"></td>
+      <td><input data-fk="project" list="projectList" value="${esc(d.project || '')}" placeholder="Project / program" style="width:230px"></td>
+      <td><input data-fk="description" value="${esc(d.description || '')}" placeholder="Description" style="width:250px"></td>
+      <td><input data-fk="start_time" value="${esc(d.start_time || '')}" placeholder="9:30 AM" style="width:96px"></td>
+      <td><input data-fk="end_time" value="${esc(d.end_time || '')}" placeholder="6:00 PM" style="width:96px"></td>
+      <td><input type="number" min="0" max="24" step="0.25" data-fk="hours" value="${esc(d.hours !== undefined && d.hours !== '' ? d.hours : (r.hours_logged ? r.hours : ''))}" placeholder="0.0" style="width:78px"></td>
+      <td><input data-fk="status" list="statusList" value="${esc(d.status || '')}" placeholder="Completed" style="width:115px"></td>
+      <td><input data-fk="remark" value="${esc(d.remark || '')}" placeholder="Remark" style="width:150px"></td>
+    </tr>`;
+  };
+
+  $('fastGridWrap').innerHTML = `<table><thead><tr><th>Row</th><th>Date *</th><th>Project / program *</th><th>Description</th><th>Start time</th><th>End time</th><th>Hours *</th><th>Status</th><th>Remark</th></tr></thead><tbody>${newRows.map(r => renderRow(r, true)).join('')}${existing.map(r => renderRow(r, false)).join('') || (!newRows.length ? '<tr><td colspan="9" class="empty" style="padding:14px">No rows in this tab yet — click "+ Add row" above.</td></tr>' : '')}</tbody></table>`;
+  updateFastBadge();
+}
+
+function bindEvents() {
+  document.querySelectorAll('.nav [data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
+  window.addEventListener('scroll', () => $('appChrome')?.classList.toggle('is-scrolled', window.scrollY > 4), { passive: true });
+  $('refreshBtn').onclick = () => refresh(true);
+  $('retryBtn').onclick = () => refresh(true);
+  if (location.hash.includes('surface=sidebar') || window.innerWidth < 500) {
+    $('expandBtn').classList.remove('hidden');
+    $('expandBtn').onclick = () => GSheetsClient.openExpanded().catch(e => msg(e.message, true));
+  }
+
+  // Dashboard controls
+  for (const id of ['dPeriod', 'dMonth', 'dFromMonth', 'dToMonth', 'dFrom', 'dTo', 'dSheet']) $(id).onchange = drawDashboard;
+  $('quickPeriods').onclick = e => {
+    const b = e.target.closest('[data-qp]'); if (!b) return;
+    const k = b.dataset.qp, lm = latestMonth();
+    $('dSheet').value = '';
+    if (k === 'latest') { $('dPeriod').value = 'month'; $('dMonth').value = lm; }
+    else if (k === 'prev') { $('dPeriod').value = 'month'; $('dMonth').value = shiftMonth(lm, -1); }
+    else if (k === '3m') { $('dPeriod').value = 'months'; $('dFromMonth').value = shiftMonth(lm, -2); $('dToMonth').value = lm; }
+    else $('dPeriod').value = 'all';
+    drawDashboard();
+  };
+  $('quickLogBtn').onclick = () => startNewEntry(wb.today);
+  for (const [id, key] of [['dynDim', 'dim'], ['dynMetric', 'metric'], ['dynViz', 'viz']]) {
+    $(id).onclick = e => {
+      const b = e.target.closest(`[data-${key}]`); if (!b) return;
+      const prev = dynCfg.dim; dynCfg[key] = b.dataset[key];
+      if (key === 'dim') { if (dynCfg.dim === 'trend') dynCfg.viz = 'cols'; else if (prev === 'trend' && dynCfg.viz === 'cols') dynCfg.viz = 'bars'; }
+      renderDynChart();
+    };
+  }
+  $('createTabBtn').onclick = async () => {
+    const ym = $('newTabMonth').value;
+    if (!/^\d{4}-\d{2}$/.test(ym)) return msg('Select a month first.', true);
+    saving = true; $('createTabBtn').disabled = true;
+    try {
+      const res = await GSheetsClient.ensureMonthTab(ym);
+      if (res?.workbook) applyWorkbook(TimesheetCore.parseWorkbook(res.workbook.sheets, res.workbook));
+      else await refresh(false);
+      msg(res?.created ? `Created formatted tab "${res.sheet_name}".` : `Tab "${res?.sheet_name}" already exists.`);
+    } catch (e) { msg(e.message || String(e), true); }
+    finally { saving = false; $('createTabBtn').disabled = false; }
+  };
+
+  // Records filters
+  $('rSearch').oninput = debounce(() => { recPage = 0; drawRecords(); }, 180);
+  for (const id of ['rSheet', 'rTopic', 'rStatus', 'rFrom', 'rTo']) $(id).onchange = () => { recPage = 0; drawRecords(); };
+  $('clearRecFilters').onclick = () => { for (const id of ['rSearch', 'rSheet', 'rTopic', 'rStatus', 'rFrom', 'rTo']) $(id).value = ''; recPage = 0; drawRecords(); };
+
+  // Entry form
+  $('fDate').onchange = updateEntryMeta;
+  $('fStart').oninput = () => autoCalcEntryHours(false);
+  $('fEnd').oninput = () => autoCalcEntryHours(false);
+  $('fHours').oninput = () => { hoursTouched = trim($('fHours').value) !== ''; updateEntryMeta(); };
+  $('entryForm').querySelectorAll('[data-hchip]').forEach(btn => btn.onclick = () => {
+    const k = btn.dataset.hchip;
+    if (k === 'auto') { hoursTouched = false; autoCalcEntryHours(true); return; }
+    const cur = Number($('fHours').value) || TimesheetCore.calcDurationHours($('fStart').value, $('fEnd').value) || 0;
+    $('fHours').value = Math.max(0, round2(cur + Number(k)));
+    hoursTouched = true; updateEntryMeta();
+  });
+  $('saveAndNewBtn').onclick = () => { saveAnother = true; $('entryForm').requestSubmit(); };
+  $('entryForm').onsubmit = submitEntryForm;
+
+  // Fast Grid
+  $('feSheet').onchange = drawFastGrid;
+  $('feSearch').oninput = debounce(drawFastGrid, 180);
+  $('fastAdd1').onclick = () => addFastNewRows(1);
+  $('fastAdd5').onclick = () => addFastNewRows(5);
+  $('fastDiscardBtn').onclick = () => { fastDrafts.clear(); drawFastGrid(); msg('Discarded unsaved Fast Grid changes.'); };
+  $('fastGridWrap').addEventListener('input', e => {
+    const tr = e.target.closest('tr[data-fid]'); if (!tr) return;
+    const id = tr.dataset.fid, fk = e.target.dataset.fk; if (!fk) return;
+    let draft = fastDrafts.get(id);
+    if (!draft) {
+      const base = wb.entries.find(x => x.id === id); if (!base) return;
+      draft = { mode: 'edit', id, sheet_name: base.sheet_name, sheet_row: base.sheet_row, signature: base.signature, date: base.date, project: base.project, description: base.description, start_time: base.start_time, end_time: base.end_time, hours: base.hours_logged ? base.hours : '', status: base.status, remark: base.remark };
+      fastDrafts.set(id, draft);
+      tr.classList.add('fe-dirty');
+    }
+    draft[fk] = e.target.value;
+    if ((fk === 'start_time' || fk === 'end_time') && trim(draft.hours) === '') {
+      const calc = TimesheetCore.calcDurationHours(draft.start_time, draft.end_time);
+      if (calc !== null) { draft.hours = calc; tr.querySelector('[data-fk="hours"]').value = calc; }
+    }
+    updateFastBadge();
+  });
+  $('fastGridWrap').addEventListener('click', e => {
+    const u = e.target.closest('[data-fundo]'); if (!u) return;
+    fastDrafts.delete(u.dataset.fundo); drawFastGrid();
+  });
+  $('fastSaveBtn').onclick = async () => {
+    if (saving || !fastDrafts.size) return;
+    const edits = [];
+    try {
+      for (const d of fastDrafts.values()) {
+        if (d.mode === 'add' && !trim(d.project) && !trim(d.description) && trim(d.hours) === '') continue;
+        const p = TimesheetCore.prepareRow(d);
+        edits.push(d.mode === 'edit'
+          ? { mode: 'edit', sheet_name: d.sheet_name, sheet_row: d.sheet_row, signature: d.signature, month: p.month, cells: p.cells }
+          : { mode: 'add', month: p.month, cells: p.cells });
+      }
+    } catch (err) { return msg('Fast Grid validation: ' + err.message, true); }
+    if (!edits.length) { fastDrafts.clear(); drawFastGrid(); return; }
+    saving = true; updateFastBadge(); msg(`Saving ${edits.length} row${edits.length === 1 ? '' : 's'} to Google Sheet…`);
+    try {
+      const res = await GSheetsClient.saveBatch({ edits });
+      fastDrafts.clear();
+      if (res?.workbook) applyWorkbook(TimesheetCore.parseWorkbook(res.workbook.sheets, res.workbook));
+      else await refresh(false);
+      msg(`Saved ${res?.saved_count || edits.length} row${edits.length === 1 ? '' : 's'} to Google Sheet.`);
+    } catch (err) { msg(err.message || String(err), true); }
+    finally { saving = false; updateFastBadge(); }
+  };
+
+  TimesheetReports.mount({
+    getData: () => wb,
+    exportFile: payload => GSheetsClient.exportFile(payload)
+  });
+  globalThis.TrackerDropdowns?.install();
+}
+
+bindEvents();
+refresh(false);
+</script>
+</body>
+</html>

@@ -1,0 +1,1015 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily Timesheet Tracker · Google Sheets</title>
+<script src="timesheet-core.js?v=1.0.0"></script>
+<script src="compact-dropdown.js?v=1.0.0"></script>
+<script src="gsheets-bridge-client.js?v=1.0.0"></script>
+<script src="reports.js?v=1.0.0"></script>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#152336;background:#f2f5fa;font-size:14px;--navy:#0f2b24;--navy-2:#1e4d3f;--blue:#1d6b52;--blue-dark:#15533f;--accent:#2463eb;--teal:#0d9488;--emerald:#15803d;--amber:#b45309;--line:#dde5f0;--line-soft:#edf1f7;--muted:#5e7087;--ease-out:cubic-bezier(.23,1,.32,1)}
+*{box-sizing:border-box}body{margin:0;-webkit-font-smoothing:antialiased}button,input,select,textarea{font:inherit}
+button,a.btn{cursor:pointer;border:0;background:var(--blue);color:#fff;border-radius:8px;font-weight:650;padding:8px 14px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:background-color .15s ease,color .15s ease,border-color .15s ease,box-shadow .15s ease,transform .14s var(--ease-out),opacity .15s ease}
+button:not(:disabled):active{transform:scale(.98)}button:disabled{opacity:.48;cursor:default}
+button.secondary{background:#eef3f9;color:#1f3d63;border:1px solid #d9e3f0}
+button.danger{background:#fff1f0;color:#a32c24;border:1px solid #f2c3bf}
+@media(hover:hover) and (pointer:fine){button:not(:disabled):hover{background:var(--blue-dark)}button.secondary:not(:disabled):hover{background:#e3ecf8;border-color:#c4d4e9}button.danger:not(:disabled):hover{background:#fde2e0}}
+/* Frozen header + navigation bar */
+.app-chrome{position:sticky;top:0;z-index:500;background:#fff;transition:box-shadow .18s ease}
+.app-chrome.is-scrolled{box-shadow:0 8px 24px -8px rgba(15,39,68,.16)}
+header{background:linear-gradient(135deg,#103128 0%,#1f5746 100%);color:#fff;padding:10px clamp(12px,1.5vw,24px);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header h1{font-size:17.5px;margin:0;font-weight:750;letter-spacing:-.3px;line-height:1.15}
+.brand{display:flex;align-items:center;gap:10px}
+.brandmark{background:linear-gradient(145deg,#22a06b,#15734d);color:#fff;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:800;font-size:14.5px;box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+.sub{color:#b7dfd0;font-size:11.5px;margin-top:1px}
+.head-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.head-pill{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.2);color:#ecfdf5;padding:4px 10px;border-radius:999px;font-weight:600;font-variant-numeric:tabular-nums}
+.nav{display:flex;align-items:center;gap:5px;padding:7px clamp(10px,1.4vw,24px);background:rgba(255,255,255,.93);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}
+.nav button{background:transparent;color:#4c6079;border:1px solid transparent;padding:7px 12px;font-size:13px;font-weight:600;border-radius:8px;white-space:nowrap;flex-shrink:0}
+@media(hover:hover) and (pointer:fine){.nav button:not(:disabled):not(.active):hover{background:#f1f5fb;color:#15382c}}
+.nav button.active{background:#eaf7f1;color:#146348;border-color:#bce3d1;font-weight:700}
+.nav button.secondary{background:#f3f6fb;color:#213f66;border-color:#d8e2ef}
+.nav .spacer{flex:1;min-width:6px}
+@media(prefers-reduced-transparency:reduce){.nav{background:#fff;backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+.shell{width:100%;max-width:1620px;margin:0 auto;padding:14px clamp(10px,1.4vw,24px) 26px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:0 1px 3px rgba(15,39,68,.04),0 6px 18px -10px rgba(15,39,68,.06);margin-bottom:16px}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+h2,h3,h4,p{margin:0}h2{font-size:20px;font-weight:750;letter-spacing:-.45px;color:#0f243d}h3{font-size:15.5px;font-weight:700;letter-spacing:-.2px;color:#132a46}
+.muted{font-size:12px;color:var(--muted);line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:11.5px;font-weight:650;color:#42556d}
+.field input,.field select,.field textarea,input,select{padding:8px 10px;border:1px solid #cbd6e4;background:#fff;color:#152336;border-radius:8px;min-width:0}
+.field textarea{min-height:74px;resize:vertical}.field.wide{grid-column:span 3}.field.span2{grid-column:span 2}
+.filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap}.filters .field{min-width:130px}
+.hidden{display:none!important}.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.msg{padding:9px 13px;border-radius:9px;background:#e7f6ed;border:1px solid #c3e8d1;color:#155e38;margin-bottom:12px;font-size:12.5px;font-weight:600}.msg.error{background:#fdeceb;border-color:#f5c6c2;color:#992f2b}.msg:empty{display:none}
+.data-notice{color:#935c16;background:#fff8e8;border:1px solid #f1e1bc;padding:10px 12px;border-radius:9px;font-size:12.5px;margin:10px 0}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700;white-space:nowrap;background:#e8effa;color:#235089}
+.pill.done{background:#e1f5e8;color:#156938}.pill.warn{background:#fef2d6;color:#8f5d0d}.pill.teal{background:#e5f7f4;color:#0f6e64}
+.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:14px 0 8px}
+.metric{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 15px;display:flex;flex-direction:column;justify-content:space-between;min-height:110px;font-variant-numeric:tabular-nums;cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease}
+@media(hover:hover) and (pointer:fine){.metric:hover{border-color:#9dd4be;box-shadow:0 6px 16px -8px rgba(29,107,82,.2)}}
+.metric::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3.5px;border-radius:0 4px 4px 0;background:var(--bar,#1d6b52)}
+.metric.m-blue{--bar:#2463eb}.metric.m-purple{--bar:#7c3aed}.metric.m-emerald{--bar:#16a34a}.metric.m-amber{--bar:#d97706}
+.metric-top{display:flex;align-items:center;justify-content:space-between;gap:6px}.metric .label{font-size:12px;color:#4e6178;font-weight:650}
+.metric strong{font-size:27px;font-weight:800;display:block;margin:6px 0 3px;letter-spacing:-.9px;color:#0f243d;line-height:1.1}
+.metric small{color:var(--muted);font-size:11.5px;line-height:1.35;display:block}
+.metric-badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#eaf7f1;color:#146348;white-space:nowrap}
+.metric-badge.warn{background:#fef3c7;color:#92400e}.metric-badge.blue{background:#eef4ff;color:#1e4fc2}
+.mini-seg{display:flex;height:6px;border-radius:999px;overflow:hidden;background:#edf1f7;margin-top:7px;gap:1px}.mini-seg i{display:block;height:100%}
+.seg-pills{display:inline-flex;flex-wrap:wrap;gap:3px;background:#eef3f9;padding:3px;border-radius:9px;border:1px solid #dde6f2}
+.seg-pills button{background:transparent;color:#475b74;border:0;padding:5px 10px;font-size:12px;font-weight:650;border-radius:6px;box-shadow:none}
+.seg-pills button.on{background:#fff;color:#146348;box-shadow:0 1px 3px rgba(15,39,68,.1)}
+.dash-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line-soft)}
+.dash-visuals{display:grid;grid-template-columns:1.58fr 1fr;gap:16px;margin-bottom:16px;align-items:stretch}
+.dash-visuals>.panel{margin-bottom:0;display:flex;flex-direction:column}
+.viz-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.viz-stage{flex:1;min-height:215px;display:flex;flex-direction:column;justify-content:flex-start;padding-top:4px}
+.viz-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:9px;border-top:1px solid var(--line-soft);font-size:11.5px;color:var(--muted)}
+.dyn-row{display:grid;grid-template-columns:minmax(115px,1.25fr) 2.3fr minmax(76px,auto);gap:10px;align-items:center;padding:6px 8px;border-radius:8px;font-size:12.5px;font-variant-numeric:tabular-nums;cursor:pointer}
+@media(hover:hover) and (pointer:fine){.dyn-row:hover{background:#f2faf6}}
+.dyn-lbl{font-weight:600;color:#1b314e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dyn-track{height:9px;background:#edf2f8;border-radius:999px;overflow:hidden;display:flex}
+.dyn-val{text-align:right;font-weight:700;color:#152c4a;white-space:nowrap}.dyn-val small{font-weight:500;color:var(--muted);margin-left:4px}
+.svg-chart{width:100%;height:auto;max-height:250px;overflow:visible;display:block}
+.donut-wrap{display:grid;grid-template-columns:170px 1fr;gap:14px;align-items:center;padding:6px 0}
+.donut-leg{display:flex;flex-direction:column;gap:5px;max-height:215px;overflow:auto}
+.donut-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:7px;font-size:12.5px;cursor:pointer;font-variant-numeric:tabular-nums}
+@media(hover:hover) and (pointer:fine){.donut-item:hover{background:#f2faf6}}
+.swatch{width:9px;height:9px;border-radius:3px;display:inline-block;margin-right:6px}
+.top-list{display:flex;flex-direction:column;gap:7px}
+.top-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:7px 9px;border:1px solid var(--line-soft);border-radius:9px;background:#fcfdff;font-size:12.5px}
+.top-item strong{color:#153661}.top-desc{color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.tablewrap{overflow:auto;max-height:560px;border:1px solid var(--line-soft);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--line-soft);vertical-align:top}
+th{position:sticky;top:0;z-index:2;background:#f5f8fc;color:#485b73;font-weight:700;font-size:11.5px;white-space:nowrap;border-bottom:1px solid var(--line)}
+@media(hover:hover) and (pointer:fine){tbody tr:hover td{background:#f7fbf9}}
+td.desc{min-width:190px;max-width:370px;white-space:pre-wrap;overflow-wrap:anywhere}
+td:last-child{white-space:nowrap}td button{padding:5px 9px;font-size:12px}
+.cell-bar{display:flex;align-items:center;gap:8px}.cell-bar i{display:inline-block;height:6px;border-radius:999px;background:#1d6b52}
+.pagination{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:10px}
+.empty{color:var(--muted);padding:16px 0;font-size:13px}.count{font-weight:650;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.entry-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.entry-card{background:#f6faf8;border:1px solid #d5e8df;border-radius:10px;padding:11px 13px;font-variant-numeric:tabular-nums}
+.entry-card strong{display:block;font-size:20px;color:#113d2e;margin-top:3px}
+.chip-btn{padding:3px 8px;font-size:11.5px;border-radius:6px}
+/* Fast Grid */
+#fastGridWrap{overflow:auto;max-height:58vh;border:1px solid var(--line);border-radius:10px}
+#fastGridWrap table{width:max-content;min-width:100%}
+#fastGridWrap td{padding:5px;background:#fff;border-right:1px solid var(--line-soft)}
+#fastGridWrap tr.fe-dirty td{background:#fff9eb}
+#fastGridWrap input,#fastGridWrap select,#fastGridWrap textarea{padding:6px 7px;font-size:12.5px;border-radius:6px;border:1px solid #cbd6e4}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #1d6b52;outline-offset:2px}
+@media(max-width:1100px){.cards{grid-template-columns:repeat(3,minmax(0,1fr))}.dash-visuals{grid-template-columns:1fr}}
+@media(max-width:740px){.cards{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr 1fr}.field.wide,.field.span2{grid-column:span 2}.entry-cards{grid-template-columns:1fr}.donut-wrap{grid-template-columns:1fr;justify-items:center}}
+@media(max-width:520px){header{padding:9px 12px}header h1{font-size:15.5px}.cards{grid-template-columns:1fr 1fr;gap:8px}.metric strong{font-size:22px}.grid{grid-template-columns:1fr}.field.wide,.field.span2{grid-column:span 1}.shell{padding:10px 8px 20px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<div class="app-chrome" id="appChrome">
+  <header>
+    <div class="brand">
+      <div class="brandmark">TS</div>
+      <div>
+        <h1 id="wbTitle">Daily Timesheet Tracker</h1>
+        <div class="sub">Google Sheets Add-on · V1.0</div>
+      </div>
+    </div>
+    <div class="head-meta">
+      <span class="head-pill" id="headTotal">0 h total</span>
+      <span class="head-pill hidden" id="headUser"></span>
+    </div>
+  </header>
+  <nav class="nav">
+    <button data-tab="dashboard" class="active">Dashboard</button>
+    <button data-tab="records">Timesheet entries</button>
+    <button data-tab="entry">Log / edit work</button>
+    <button data-tab="fast">Fast Grid Entry</button>
+    <button data-tab="reports">Reports &amp; export</button>
+    <span class="spacer"></span>
+    <button class="secondary" id="refreshBtn" type="button">Refresh</button>
+    <button id="expandBtn" class="hidden" type="button">⛶ Full screen</button>
+  </nav>
+</div>
+
+<main class="shell">
+  <div id="startupPanel" class="panel">
+    <div class="heading" style="margin-bottom:0">
+      <div>
+        <h3 id="startupTitle">Connecting to Google Sheet…</h3>
+        <p class="muted" id="startupSub">Reading your monthly Timesheet tabs.</p>
+      </div>
+      <button type="button" class="secondary hidden" id="retryBtn">Retry</button>
+    </div>
+  </div>
+  <div id="message" role="status" class="msg"></div>
+
+  <!-- 1. EXECUTIVE DASHBOARD -->
+  <section id="dashboard" class="hidden">
+    <div class="panel">
+      <div class="dash-head">
+        <div>
+          <h2 id="dashHeading">Executive timesheet dashboard</h2>
+          <p class="muted" id="scopeLabel">Loading scope…</p>
+        </div>
+        <div class="toolbar">
+          <div class="seg-pills" id="quickPeriods">
+            <button type="button" data-qp="latest">Latest month</button>
+            <button type="button" data-qp="prev">Previous month</button>
+            <button type="button" data-qp="3m">Last 3 months</button>
+            <button type="button" data-qp="all">All time</button>
+          </div>
+          <span class="pill" id="refreshedAt" style="background:#f1f5fb;color:#475b74"></span>
+        </div>
+      </div>
+      <div class="filters">
+        <div class="field"><label for="dPeriod">Period</label><select id="dPeriod"><option value="month">One month</option><option value="months">From month – to month</option><option value="range">Date range</option><option value="all">All time</option></select></div>
+        <div class="field" id="dMonthField"><label for="dMonth">Month</label><input type="month" id="dMonth"></div>
+        <div class="field hidden" id="dFromMonthField"><label for="dFromMonth">From month</label><input type="month" id="dFromMonth"></div>
+        <div class="field hidden" id="dToMonthField"><label for="dToMonth">To month</label><input type="month" id="dToMonth"></div>
+        <div class="field hidden" id="dFromField"><label for="dFrom">From</label><input type="date" id="dFrom"></div>
+        <div class="field hidden" id="dToField"><label for="dTo">To</label><input type="date" id="dTo"></div>
+        <div class="field"><label for="dSheet">Sheet tab</label><select id="dSheet"></select></div>
+        <button type="button" id="quickLogBtn" style="margin-left:auto">+ Log today’s work</button>
+      </div>
+      <div id="dRangeWarn" class="data-notice hidden"></div>
+      <div class="cards" id="metrics"></div>
+      <div id="hygieneNotice" class="data-notice hidden"></div>
+    </div>
+
+    <div class="dash-visuals">
+      <div class="panel">
+        <div class="viz-toolbar">
+          <div>
+            <h3 id="dynTitle">Effort &amp; velocity analytics</h3>
+            <p class="muted" id="dynSub">Click any bar or slice to inspect matching entries</p>
+          </div>
+          <div class="seg-pills" id="dynViz">
+            <button type="button" data-viz="cols" class="on">Columns</button>
+            <button type="button" data-viz="bars">Bars</button>
+            <button type="button" data-viz="donut">Donut</button>
+          </div>
+        </div>
+        <div class="viz-toolbar">
+          <div class="seg-pills" id="dynDim">
+            <button type="button" data-dim="trend" class="on">Trend</button>
+            <button type="button" data-dim="topic">Programs</button>
+            <button type="button" data-dim="month">Months</button>
+            <button type="button" data-dim="dow">Day of week</button>
+            <button type="button" data-dim="status">Status</button>
+          </div>
+          <div class="seg-pills" id="dynMetric">
+            <button type="button" data-metric="hours" class="on">Effort hours</button>
+            <button type="button" data-metric="entries">Entries</button>
+            <button type="button" data-metric="days">Days worked</button>
+          </div>
+        </div>
+        <div id="dynStage" class="viz-stage"></div>
+        <div class="viz-foot"><span id="dynSummary"></span></div>
+      </div>
+
+      <div class="panel">
+        <div class="heading" style="margin-bottom:10px">
+          <div><h3>Top programs &amp; tasks</h3><p class="muted">Highest effort in the selected period</p></div>
+          <span class="count" id="topMeta"></span>
+        </div>
+        <div id="topPrograms" class="top-list"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="heading">
+        <div>
+          <h3>Monthly worksheet tabs scorecard</h3>
+          <p class="muted">Reconciles every Timesheet tab in your Google Sheet against its cell G3 formula total. Non-timesheet tabs remain untouched.</p>
+        </div>
+        <div class="toolbar">
+          <input type="month" id="newTabMonth" aria-label="Month for new tab" style="padding:6px 9px">
+          <button type="button" class="secondary" id="createTabBtn">+ Ensure month tab</button>
+        </div>
+      </div>
+      <div class="tablewrap" id="tabScorecard"></div>
+    </div>
+  </section>
+
+  <!-- 2. TIMESHEET ENTRIES -->
+  <section id="records" class="hidden">
+    <div class="panel">
+      <div class="heading">
+        <div><h2>Timesheet entries</h2><p class="muted">Search, filter, edit, duplicate, or delete rows across all monthly Timesheet tabs.</p></div>
+        <div class="toolbar">
+          <button type="button" class="secondary" id="clearRecFilters">Clear filters</button>
+          <button type="button" onclick="startNewEntry()">+ Log work</button>
+        </div>
+      </div>
+      <div class="filters">
+        <div class="field" style="flex:1;min-width:210px"><label for="rSearch">Search</label><input id="rSearch" placeholder="Project, program, description, date, remark…"></div>
+        <div class="field"><label for="rSheet">Sheet tab</label><select id="rSheet"></select></div>
+        <div class="field"><label for="rTopic">Program / topic</label><select id="rTopic"></select></div>
+        <div class="field"><label for="rStatus">Status</label><select id="rStatus"></select></div>
+        <div class="field"><label for="rFrom">From date</label><input type="date" id="rFrom"></div>
+        <div class="field"><label for="rTo">To date</label><input type="date" id="rTo"></div>
+      </div>
+      <div id="recSummary" class="toolbar" style="margin:12px 0 8px"></div>
+      <div id="deleteConfirmBar" class="data-notice hidden" role="alert"></div>
+      <div class="tablewrap" id="recordsTable"></div>
+      <div class="pagination" id="recordPager"></div>
+    </div>
+  </section>
+
+  <!-- 3. LOG / EDIT WORK -->
+  <section id="entry" class="hidden">
+    <div class="panel">
+      <div class="heading">
+        <div>
+          <h2 id="entryHeading">Log daily timesheet entry</h2>
+          <p class="muted" id="entrySub">Saves directly into the matching monthly Timesheet tab in your Google Sheet.</p>
+        </div>
+        <div class="toolbar">
+          <button type="button" class="secondary" onclick="show('fast')">Fast Grid Entry</button>
+          <button type="button" class="secondary" onclick="startNewEntry()">+ New entry</button>
+        </div>
+      </div>
+      <div id="entryCards" class="entry-cards"></div>
+      <form id="entryForm">
+        <div class="grid">
+          <div class="field">
+            <label for="fDate">Work date *</label>
+            <input type="date" id="fDate" required>
+            <span class="muted" id="targetTabHint"></span>
+          </div>
+          <div class="field span2">
+            <label for="fProject">Project / program / task *</label>
+            <input id="fProject" list="projectList" placeholder="e.g. ZAPI01 - Tax ID logic change, Smartform Creation, Item Portal…" required>
+            <datalist id="projectList"></datalist>
+          </div>
+          <div class="field wide">
+            <label for="fDesc">Description (optional details)</label>
+            <textarea id="fDesc" placeholder="Detailed steps, BAPI / CDS / Smartform objects changed, testing notes…"></textarea>
+          </div>
+          <div class="field">
+            <label for="fStart">Start time</label>
+            <input id="fStart" placeholder="e.g. 9:30 AM">
+          </div>
+          <div class="field">
+            <label for="fEnd">End time</label>
+            <input id="fEnd" placeholder="e.g. 6:00 PM">
+          </div>
+          <div class="field">
+            <label for="fHours">Effort hours *</label>
+            <input id="fHours" type="number" min="0" max="24" step="0.25" placeholder="e.g. 8.0" required>
+            <div class="toolbar" style="gap:4px;margin-top:3px">
+              <button type="button" class="secondary chip-btn" data-hchip="auto">Auto from time</button>
+              <button type="button" class="secondary chip-btn" data-hchip="-0.5">−30m break</button>
+              <button type="button" class="secondary chip-btn" data-hchip="-1">−1h lunch</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="fStatus">Status</label>
+            <input id="fStatus" list="statusList" placeholder="Completed / In Progress">
+            <datalist id="statusList"></datalist>
+          </div>
+          <div class="field span2">
+            <label for="fRemark">Remark (optional)</label>
+            <input id="fRemark" placeholder="Transport number, BAPI name, reviewer or blocker">
+          </div>
+        </div>
+        <div class="toolbar" style="margin-top:16px">
+          <button type="submit" id="saveEntryBtn">Save timesheet entry</button>
+          <button type="button" class="secondary" id="saveAndNewBtn">Save &amp; log another</button>
+          <button type="button" class="secondary" onclick="show('records')">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- 4. FAST GRID ENTRY -->
+  <section id="fast" class="hidden">
+    <div class="panel">
+      <div class="heading">
+        <div>
+          <h2>Fast Grid Entry</h2>
+          <p class="muted">Edit multiple rows inline or add a whole week of timesheet rows at once. Start &amp; End Time automatically calculate Effort Hours when left blank.</p>
+        </div>
+        <div class="toolbar">
+          <span class="pill teal" id="fastDirtyBadge">0 unsaved rows</span>
+          <button type="button" class="secondary" id="fastAdd1">+ Add row</button>
+          <button type="button" class="secondary" id="fastAdd5">+ Add 5 rows</button>
+          <button type="button" class="secondary" id="fastDiscardBtn">Discard changes</button>
+          <button type="button" id="fastSaveBtn" disabled>Save changed rows</button>
+        </div>
+      </div>
+      <div class="filters" style="margin-bottom:12px">
+        <div class="field"><label for="feSheet">Show rows from tab</label><select id="feSheet"></select></div>
+        <div class="field" style="flex:1;min-width:180px"><label for="feSearch">Filter visible rows</label><input id="feSearch" placeholder="Date, project, description…"></div>
+      </div>
+      <div id="fastGridWrap"></div>
+    </div>
+  </section>
+
+  <!-- 5. REPORTS & EXCEL EXPORT -->
+  <section id="reports" class="hidden"></section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = TimesheetCore.norm, trim = TimesheetCore.trim, round2 = TimesheetCore.round2;
+const fmtH = n => Number((Number(n) || 0).toFixed(2)).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const PALETTE = ['#1d6b52', '#2463eb', '#0d9488', '#7c3aed', '#d97706', '#0284c7', '#16a34a', '#e11d48', '#4f46e5', '#475569'];
+const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS_SHORT = TimesheetCore.MONTHS_SHORT;
+
+let wb = { tabs: [], ignored_tabs: [], entries: [], projects: [], topics: [], statuses: [], today: TimesheetCore.todayLocal(), total_hours: 0 };
+let tab = 'dashboard', saving = false, refreshing = false, initialized = false;
+let editingEntry = null, hoursTouched = false, saveAnother = false;
+let recPage = 0, pendingDeleteId = null;
+const PAGE_SIZE = 35;
+let dynCfg = { dim: 'trend', metric: 'hours', viz: 'cols' }, dashCache = null;
+const fastDrafts = new Map(); let fastSeq = 0;
+
+function msg(t = '', err = false) { $('message').textContent = t; $('message').classList.toggle('error', err); }
+function debounce(fn, ms = 200) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+function show(next) {
+  if (saving && next !== tab) return;
+  const changed = tab !== next;
+  tab = next;
+  for (const k of ['dashboard', 'records', 'entry', 'fast', 'reports']) $(k).classList.toggle('hidden', k !== next);
+  let act = null;
+  document.querySelectorAll('.nav [data-tab]').forEach(b => { const on = b.dataset.tab === next; b.classList.toggle('active', on); if (on) act = b; });
+  try { if (changed && window.scrollY > 40) window.scrollTo(0, 0); act?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); } catch {}
+  if (next === 'dashboard') drawDashboard();
+  if (next === 'records') drawRecords();
+  if (next === 'entry') updateEntryMeta();
+  if (next === 'fast') drawFastGrid();
+  if (next === 'reports') TimesheetReports.refresh();
+}
+
+function setSelect(id, list, placeholder, keepVal = $(id).value) {
+  const el = $(id);
+  el.innerHTML = `<option value="">${esc(placeholder)}</option>` + list.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  const hit = list.find(v => norm(v) === norm(keepVal));
+  el.value = hit || '';
+}
+
+function latestMonth() {
+  for (let i = wb.tabs.length - 1; i >= 0; i--) if (wb.tabs[i].entries_count > 0 && wb.tabs[i].month) return wb.tabs[i].month;
+  return (wb.tabs.length && wb.tabs[wb.tabs.length - 1].month) || wb.today.slice(0, 7);
+}
+function shiftMonth(ym, delta) {
+  let [y, m] = ym.split('-').map(Number);
+  m += delta;
+  while (m < 1) { m += 12; y--; }
+  while (m > 12) { m -= 12; y++; }
+  return `${y}-${String(m).padStart(2, '0')}`;
+}
+function lastDayOf(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+}
+
+function applyWorkbook(next) {
+  wb = next;
+  $('wbTitle').textContent = wb.spreadsheet_title && wb.spreadsheet_title !== 'Untitled spreadsheet' ? wb.spreadsheet_title : 'Daily Timesheet Tracker';
+  $('headTotal').textContent = `${fmtH(wb.total_hours)} h across ${wb.tabs.length} tab${wb.tabs.length === 1 ? '' : 's'}`;
+  if (wb.user_email) { $('headUser').textContent = wb.user_email; $('headUser').classList.remove('hidden'); }
+  const lm = latestMonth();
+  if (!initialized) {
+    $('dPeriod').value = 'month'; $('dMonth').value = lm;
+    $('dFromMonth').value = shiftMonth(lm, -2); $('dToMonth').value = lm;
+    $('dFrom').value = lm + '-01'; $('dTo').value = lastDayOf(lm);
+    $('newTabMonth').value = wb.today.slice(0, 7);
+    $('fDate').value = wb.today;
+    initialized = true;
+  }
+  const tabNames = wb.tabs.map(t => t.sheet_name);
+  setSelect('dSheet', tabNames, 'All timesheet tabs');
+  setSelect('rSheet', tabNames, 'All timesheet tabs');
+  setSelect('rTopic', wb.topics, 'All programs / topics');
+  setSelect('rStatus', [...wb.statuses, '(Not recorded)'], 'All statuses');
+  setSelect('feSheet', tabNames, 'Latest month tab', $('feSheet').value || (tabNames[tabNames.length - 1] || ''));
+  $('projectList').innerHTML = wb.projects.map(p => `<option value="${esc(p)}"></option>`).join('');
+  $('statusList').innerHTML = wb.statuses.map(s => `<option value="${esc(s)}"></option>`).join('');
+  $('refreshedAt').textContent = 'Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (tab === 'dashboard') drawDashboard();
+  if (tab === 'records') drawRecords();
+  if (tab === 'entry') updateEntryMeta();
+  if (tab === 'fast') drawFastGrid();
+  if (tab === 'reports') TimesheetReports.refresh();
+}
+
+async function refresh(manual = false) {
+  if (refreshing || saving) return false;
+  refreshing = true; $('refreshBtn').disabled = true;
+  try {
+    const next = await GSheetsClient.read();
+    const wasInit = initialized;
+    applyWorkbook(next);
+    $('startupPanel').classList.add('hidden');
+    if (!wasInit) show(tab);
+    if (manual) msg('Synced with Google Sheet');
+    return true;
+  } catch (e) {
+    const err = e.message || String(e);
+    if (!initialized) {
+      $('startupTitle').textContent = 'Could not read Google Sheet';
+      $('startupSub').textContent = err;
+      $('retryBtn').classList.remove('hidden');
+    } else msg(err, true);
+    return false;
+  } finally {
+    refreshing = false; $('refreshBtn').disabled = false;
+  }
+}
+
+// ---- DASHBOARD & DYNAMIC ANALYTICS ----------------------------------------
+function dashBounds() {
+  const p = $('dPeriod').value;
+  if (p === 'all') return ['', ''];
+  if (p === 'range') return [$('dFrom').value, $('dTo').value];
+  if (p === 'months') { const f = $('dFromMonth').value || latestMonth(), t = $('dToMonth').value || f; return [f + '-01', lastDayOf(t)]; }
+  const m = $('dMonth').value || latestMonth();
+  return [m + '-01', lastDayOf(m)];
+}
+
+function drawDashboard() {
+  const p = $('dPeriod').value, sheetFilter = $('dSheet').value;
+  $('dMonthField').classList.toggle('hidden', p !== 'month');
+  $('dFromMonthField').classList.toggle('hidden', p !== 'months');
+  $('dToMonthField').classList.toggle('hidden', p !== 'months');
+  $('dFromField').classList.toggle('hidden', p !== 'range');
+  $('dToField').classList.toggle('hidden', p !== 'range');
+
+  const b = dashBounds();
+  const invalid = (b[0] && b[1] && b[0] > b[1]);
+  $('dRangeWarn').classList.toggle('hidden', !invalid);
+  $('dRangeWarn').textContent = 'Start date/month must be on or before end date/month.';
+  if (invalid) return;
+
+  const lm = latestMonth(), pm = shiftMonth(lm, -1), m3 = shiftMonth(lm, -2);
+  const activeQp = sheetFilter ? '' : p === 'all' ? 'all' : (p === 'month' && $('dMonth').value === lm) ? 'latest' : (p === 'month' && $('dMonth').value === pm) ? 'prev' : (p === 'months' && $('dFromMonth').value === m3 && $('dToMonth').value === lm) ? '3m' : '';
+  document.querySelectorAll('#quickPeriods [data-qp]').forEach(btn => btn.classList.toggle('on', btn.dataset.qp === activeQp));
+
+  const scoped = wb.entries.filter(e => (!sheetFilter || e.sheet_name === sheetFilter) && (!b[0] || e.sort_date >= b[0]) && (!b[1] || e.sort_date <= b[1]));
+  let totalH = 0, compH = 0, compN = 0, openH = 0, unstatedH = 0;
+  const dayMap = new Map(), topicMap = new Map(), tabSet = new Set(), hygiene = [];
+  for (const e of scoped) {
+    const h = e.hours || 0; totalH += h;
+    tabSet.add(e.sheet_name);
+    if (e.date && h > 0) dayMap.set(e.date, (dayMap.get(e.date) || 0) + h);
+    const tk = norm(e.topic || 'General');
+    const tg = topicMap.get(tk) || { topic: e.topic || 'General', hours: 0, entries: 0, days: new Set(), sample: e.project || e.description };
+    tg.hours += h; tg.entries++; if (e.date && h > 0) tg.days.add(e.date);
+    topicMap.set(tk, tg);
+    if (e.status_state === 'Completed') { compH += h; compN++; }
+    else if (e.status_state === 'Unstated') unstatedH += h;
+    else openH += h;
+    if (e.date_invalid || e.date_mismatch) hygiene.push(e);
+  }
+  totalH = round2(totalH);
+  const daysCount = dayMap.size;
+  const avgDay = daysCount ? round2(totalH / daysCount) : 0;
+  let peakDay = '', peakH = 0;
+  for (const [d, h] of dayMap) if (h > peakH) { peakH = h; peakDay = d; }
+  const topicsRanked = [...topicMap.values()].sort((a, c) => c.hours - a.hours || a.topic.localeCompare(c.topic));
+  const topProg = topicsRanked[0];
+  const topShare = topProg && totalH > 0 ? Math.round((100 * topProg.hours) / totalH) : 0;
+  const mismatchedTabs = wb.tabs.filter(t => t.total_mismatch);
+
+  $('scopeLabel').textContent = `${sheetFilter || 'All timesheet tabs'} · ${p === 'all' ? 'All time' : `${b[0] || 'start'} to ${b[1] || 'end'}`} · ${scoped.length} entries`;
+
+  const hDen = Math.max(1, totalH);
+  const statusSeg = totalH > 0 ? `<div class="mini-seg"><i style="width:${100 * compH / hDen}%;background:#16a34a"></i><i style="width:${100 * openH / hDen}%;background:#2463eb"></i><i style="width:${100 * unstatedH / hDen}%;background:#94a3b8"></i></div>` : '';
+
+  $('metrics').innerHTML =
+    `<div class="metric" data-mdrill="entries"><div class="metric-top"><span class="label">Effort logged</span><span class="metric-badge">${scoped.length} entries</span></div><strong>${fmtH(totalH)} h</strong><small>${scoped.length ? fmtH(totalH / scoped.length) + ' h avg per entry' : 'No entries in period'}</small></div>` +
+    `<div class="metric m-blue" data-mdrill="trend"><div class="metric-top"><span class="label">Days worked</span><span class="metric-badge blue">${avgDay ? fmtH(avgDay) + ' h/day' : '0 h/day'}</span></div><strong>${daysCount}</strong><small>${peakDay ? `Peak: ${peakDay} (${fmtH(peakH)} h)` : 'No dated hours'}</small></div>` +
+    `<div class="metric m-purple" data-mdrill="topics"><div class="metric-top"><span class="label">Programs &amp; tasks</span>${topShare ? `<span class="metric-badge">${topShare}% top</span>` : ''}</div><strong>${topicsRanked.length}</strong><small>${esc(topProg ? `Top: ${topProg.topic} (${fmtH(topProg.hours)} h)` : 'No programs in period')}</small></div>` +
+    `<div class="metric m-emerald" data-mdrill="completed"><div class="metric-top"><span class="label">Completion status</span><span class="metric-badge">${scoped.length ? Math.round(100 * compN / scoped.length) : 0}% marked</span></div><strong>${fmtH(compH)} h</strong><div><small>${compN} completed · ${scoped.length - compN} open/unstated</small>${statusSeg}</div></div>` +
+    `<div class="metric ${mismatchedTabs.length || hygiene.length ? 'm-amber' : ''}" data-mdrill="tabs"><div class="metric-top"><span class="label">Sheet sync &amp; health</span><span class="metric-badge ${mismatchedTabs.length ? 'warn' : ''}">${mismatchedTabs.length ? mismatchedTabs.length + ' G3 diff' : '✓ G3 synced'}</span></div><strong>${tabSet.size} <span style="font-size:15px;font-weight:600;color:#64748b">/ ${wb.tabs.length} tabs</span></strong><small>${hygiene.length ? `${hygiene.length} row date${hygiene.length === 1 ? '' : 's'} to verify` : 'All dates & formulas clean'}</small></div>`;
+
+  $('metrics').querySelectorAll('[data-mdrill]').forEach(card => card.onclick = () => {
+    const k = card.dataset.mdrill;
+    if (k === 'entries') { $('rFrom').value = b[0]; $('rTo').value = b[1]; $('rSheet').value = sheetFilter; show('records'); }
+    else if (k === 'trend') { dynCfg.dim = 'trend'; dynCfg.viz = 'cols'; renderDynChart(); }
+    else if (k === 'topics') { dynCfg.dim = 'topic'; dynCfg.viz = 'bars'; renderDynChart(); }
+    else if (k === 'completed') { $('rStatus').value = 'Completed'; $('rFrom').value = b[0]; $('rTo').value = b[1]; show('records'); }
+    else { $('tabScorecard').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+  });
+
+  if (hygiene.length) {
+    const badDate = hygiene.filter(e => e.date_invalid);
+    $('hygieneNotice').classList.remove('hidden');
+    $('hygieneNotice').innerHTML = `<strong>Sheet date check:</strong> ${badDate.length ? `${badDate.length} unparsed date (${esc(badDate[0].date_raw)} on ${esc(trim(badDate[0].sheet_name))} row ${badDate[0].sheet_row}) — kept in its tab month so hours match G3.` : `${hygiene.length} entry date(s) belong to an earlier month than their tab title.`} <button type="button" class="secondary chip-btn" id="fixFirstHygiene" style="margin-left:6px">Inspect &amp; edit</button>`;
+    $('fixFirstHygiene').onclick = () => openEditEntry((badDate[0] || hygiene[0]).id);
+  } else $('hygieneNotice').classList.add('hidden');
+
+  // Top 6 programs card
+  const top6 = topicsRanked.slice(0, 6);
+  $('topMeta').textContent = top6.length ? `Top ${top6.length} of ${topicsRanked.length}` : '';
+  $('topPrograms').innerHTML = top6.length ? top6.map(g =>
+    `<div class="top-item"><div style="min-width:0"><strong>${esc(g.topic)}</strong> <span class="pill" style="padding:1px 6px;font-size:10px">${g.days.size}d · ${g.entries}x</span><div class="top-desc">${esc(g.sample || '')}</div></div><strong style="color:#146348;white-space:nowrap">${fmtH(g.hours)} h</strong><button type="button" class="secondary chip-btn" data-tfilter="${esc(g.topic)}">View</button></div>`
+  ).join('') : '<p class="empty">No logged tasks in this period.</p>';
+  $('topPrograms').querySelectorAll('[data-tfilter]').forEach(btn => btn.onclick = () => {
+    $('rTopic').value = btn.dataset.tfilter; $('rFrom').value = b[0]; $('rTo').value = b[1]; $('rSheet').value = sheetFilter; recPage = 0; show('records');
+  });
+
+  // Monthly tabs scorecard
+  const maxTabH = Math.max(1, ...wb.tabs.map(t => t.hours));
+  $('tabScorecard').innerHTML = wb.tabs.length ? `<table><thead><tr><th>Worksheet tab</th><th>Month</th><th>Entries</th><th>Days worked</th><th>Avg / day</th><th>Computed hours</th><th>Sheet G3 total</th><th>Formula status</th><th>Action</th></tr></thead><tbody>${wb.tabs.slice().reverse().map(t =>
+    `<tr><td><strong>${esc(trim(t.sheet_name))}</strong></td><td>${esc(t.month_label)}</td><td>${t.entries_count}</td><td>${t.days_worked}</td><td>${t.days_worked ? fmtH(t.hours / t.days_worked) + ' h' : '—'}</td><td><div class="cell-bar"><strong>${fmtH(t.hours)} h</strong><i style="width:${Math.round(55 * t.hours / maxTabH)}px"></i></div></td><td>${t.sheet_total !== null ? fmtH(t.sheet_total) + ' h' : '—'}</td><td>${t.total_mismatch ? `<span class="pill warn">Diff (${fmtH(t.hours - t.sheet_total)} h)</span>` : `<span class="pill done">✓ Exact match</span>`}</td><td><div class="toolbar" style="flex-wrap:nowrap"><button type="button" class="secondary" data-tabview="${esc(t.sheet_name)}">View rows</button><button type="button" data-tablog="${esc(t.month)}">+ Log</button></div></td></tr>`
+  ).join('')}</tbody></table>` : '<p class="empty">No Timesheet tabs found.</p>';
+  $('tabScorecard').querySelectorAll('[data-tabview]').forEach(b2 => b2.onclick = () => { $('rSheet').value = b2.dataset.tabview; $('rFrom').value = ''; $('rTo').value = ''; recPage = 0; show('records'); });
+  $('tabScorecard').querySelectorAll('[data-tablog]').forEach(b2 => b2.onclick = () => { const ym = b2.dataset.tablog; startNewEntry(ym ? (ym === wb.today.slice(0, 7) ? wb.today : ym + '-01') : wb.today); });
+
+  dashCache = { scoped, b, sheetFilter };
+  renderDynChart();
+}
+
+function buildDynSeries() {
+  const { scoped, b } = dashCache || { scoped: [], b: ['', ''] };
+  const { dim, metric } = dynCfg;
+  const valOf = g => metric === 'hours' ? round2(g.hours) : metric === 'days' ? g.days.size : g.entries;
+
+  if (dim === 'trend') {
+    const dated = scoped.filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date));
+    let d0 = b[0] || dated[0]?.date, d1 = b[1] || dated[dated.length - 1]?.date;
+    if (!d0 || !d1 || d0 > d1) return { items: [], isTrend: true, unit: metric === 'hours' ? 'h' : '', sub: 'No dated entries' };
+    const span = Math.max(1, Math.round((Date.parse(d1) - Date.parse(d0)) / 86400000) + 1);
+    const bucket = span <= 45 ? 'day' : span <= 180 ? 'week' : 'month';
+    const keyOf = iso => { if (bucket === 'day') return iso; if (bucket === 'month') return iso.slice(0, 7); const d = new Date(iso + 'T00:00:00Z'), k = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - k); return d.toISOString().slice(0, 10); };
+    const lblOf = k => bucket === 'day' ? `${k.slice(8, 10)} ${MONTHS_SHORT[+k.slice(5, 7) - 1]}` : bucket === 'week' ? `Wk ${k.slice(8, 10)} ${MONTHS_SHORT[+k.slice(5, 7) - 1]}` : `${MONTHS_SHORT[+k.slice(5, 7) - 1]} '${k.slice(2, 4)}`;
+    const map = new Map();
+    const ensure = k => { if (!map.has(k)) map.set(k, { key: k, label: lblOf(k), hours: 0, entries: 0, days: new Set() }); return map.get(k); };
+    if (bucket === 'day') { for (let d = new Date(d0 + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= d1; d.setUTCDate(d.getUTCDate() + 1)) ensure(d.toISOString().slice(0, 10)); }
+    else if (bucket === 'week') { for (let d = new Date(keyOf(d0) + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= d1; d.setUTCDate(d.getUTCDate() + 7)) ensure(d.toISOString().slice(0, 10)); }
+    else { for (let d = new Date(Date.UTC(+d0.slice(0, 4), +d0.slice(5, 7) - 1, 1)); d.toISOString().slice(0, 7) <= d1.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) ensure(d.toISOString().slice(0, 7)); }
+    for (const e of dated) { const g = ensure(keyOf(e.date)); g.hours += e.hours || 0; g.entries++; if (e.hours > 0) g.days.add(e.date); }
+    const items = [...map.values()].sort((a, c) => a.key.localeCompare(c.key)).map(g => ({ key: g.key, label: g.label, v: valOf(g), drill: bucket === 'day' ? { date: g.key } : bucket === 'month' ? { month: g.key } : null }));
+    return { items, isTrend: true, unit: metric === 'hours' ? 'h' : '', sub: `Timeline grouped by ${bucket} (${items.length} ${bucket}${items.length === 1 ? '' : 's'})` };
+  }
+
+  const map = new Map();
+  for (const e of scoped) {
+    let rawKey = '', label = '', drill = null;
+    if (dim === 'topic') { label = e.topic || 'General'; rawKey = norm(label); drill = { topic: label }; }
+    else if (dim === 'month') { rawKey = e.month || '0000-00'; label = TimesheetCore.monthLabel(e.month); drill = { month: e.month }; }
+    else if (dim === 'dow') { const idx = /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? new Date(e.date + 'T00:00:00Z').getUTCDay() : -1; if (idx < 0) continue; rawKey = String((idx + 6) % 7); label = DAYS_SHORT[idx]; }
+    else { label = e.status || '(Not recorded)'; rawKey = norm(label); drill = { status: label }; }
+    let g = map.get(rawKey);
+    if (!g) map.set(rawKey, g = { key: rawKey, label, hours: 0, entries: 0, days: new Set(), drill });
+    g.hours += e.hours || 0; g.entries++; if (e.date && e.hours > 0) g.days.add(e.date);
+  }
+  let list = [...map.values()].map(g => ({ key: g.key, label: g.label, v: valOf(g), drill: g.drill })).filter(x => x.v > 0);
+  if (dim === 'month' || dim === 'dow') list.sort((a, c) => a.key.localeCompare(c.key));
+  else list.sort((a, c) => c.v - a.v || a.label.localeCompare(c.label));
+  return { items: list.slice(0, 14), isTrend: dim === 'month', unit: metric === 'hours' ? 'h' : '', sub: 'Click any bar or slice to view those entries' };
+}
+
+function renderDynChart() {
+  if (!dashCache) return;
+  const ser = buildDynSeries();
+  let viz = dynCfg.viz;
+  const donutOk = !ser.isTrend || dynCfg.dim === 'month';
+  if (viz === 'donut' && !donutOk) viz = 'cols';
+  document.querySelectorAll('#dynDim [data-dim]').forEach(b => b.classList.toggle('on', b.dataset.dim === dynCfg.dim));
+  document.querySelectorAll('#dynMetric [data-metric]').forEach(b => b.classList.toggle('on', b.dataset.metric === dynCfg.metric));
+  document.querySelectorAll('#dynViz [data-viz]').forEach(b => { if (b.dataset.viz === 'donut') b.disabled = !donutOk; b.classList.toggle('on', b.dataset.viz === viz); });
+  const titles = { trend: 'Daily & monthly velocity trend', topic: 'Effort by program & project topic', month: 'Month-over-month comparison', dow: 'Work distribution by day of week', status: 'Effort by completion status' };
+  $('dynTitle').textContent = titles[dynCfg.dim] || 'Analytics';
+  $('dynSub').textContent = ser.sub;
+  const stage = $('dynStage'), items = ser.items, fmtV = v => ser.unit === 'h' ? fmtH(v) + ' h' : String(v);
+  if (!items.length || items.every(x => !x.v)) { stage.innerHTML = '<p class="empty">No matching activity for this selection.</p>'; $('dynSummary').textContent = '0 total'; return; }
+  const total = round2(items.reduce((s, x) => s + x.v, 0));
+  const activeCount = items.filter(x => x.v > 0).length;
+  $('dynSummary').innerHTML = `Total: <strong>${esc(fmtV(total))}</strong> across ${activeCount} active ${activeCount === 1 ? 'bucket' : 'buckets'}`;
+
+  if (viz === 'bars') {
+    const list = ser.isTrend ? items.filter(x => x.v > 0).slice(-14) : items.slice(0, 12);
+    const max = Math.max(1, ...list.map(x => x.v));
+    stage.innerHTML = list.map((x, i) => {
+      const pct = total > 0 ? Math.round(100 * x.v / total) + '%' : '';
+      return `<div class="dyn-row" data-didx="${i}"><span class="dyn-lbl">${esc(x.label)}</span><div class="dyn-track"><i style="width:${100 * x.v / max}%;background:${PALETTE[i % PALETTE.length]};border-radius:999px"></i></div><span class="dyn-val">${esc(fmtV(x.v))}<small>${pct}</small></span></div>`;
+    }).join('');
+    bindDynDrill(stage, list); return;
+  }
+  if (viz === 'cols') {
+    const list = items.slice(ser.isTrend ? -31 : 0, ser.isTrend ? undefined : 15), n = list.length;
+    const W = 640, H = 220, pL = 42, pR = 14, pT = 16, pB = 42, pW = W - pL - pR, pH = H - pT - pB;
+    const rawMax = Math.max(1, ...list.map(x => x.v)), niceMax = rawMax <= 5 ? 5 : Math.ceil(rawMax / 4) * 4;
+    const step = pW / Math.max(1, n), bw = Math.max(6, Math.min(34, step * 0.6));
+    const yOf = v => pT + pH - (v / niceMax) * pH;
+    const grids = [0, .25, .5, .75, 1].map(f => { const y = pT + pH * (1 - f), val = Number((niceMax * f).toFixed(1)); return `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#e8eef6"/><text x="${pL - 6}" y="${y + 3.5}" text-anchor="end" font-size="10" fill="#64748b">${val}${ser.unit === 'h' && f === 1 ? 'h' : ''}</text>`; }).join('');
+    const nonZero = list.filter(x => x.v > 0);
+    const avg = nonZero.length > 1 ? total / nonZero.length : 0, avgY = avg > 0 ? yOf(avg) : 0;
+    const skip = Math.ceil(n / 11);
+    const pts = [];
+    const bars = list.map((x, i) => {
+      const cx = pL + step * i + step / 2, y = yOf(x.v), h = Math.max(x.v > 0 ? 2 : 0, pT + pH - y);
+      if (x.v > 0) pts.push(`${cx.toFixed(1)},${y.toFixed(1)}`);
+      const lbl = (i % skip === 0 || i === n - 1) ? `<text x="${cx}" y="${H - pB + 15}" text-anchor="middle" font-size="10" fill="#475569">${esc(x.label.length > 11 ? x.label.slice(0, 10) + '…' : x.label)}</text>` : '';
+      return `<g style="cursor:pointer" data-didx="${i}"><title>${esc(x.label)}: ${esc(fmtV(x.v))}</title><rect x="${cx - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="3.5" fill="#1d6b52"/>${n <= 14 && x.v > 0 ? `<text x="${cx}" y="${Math.max(11, y - 4)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#134e3a">${esc(Number(x.v.toFixed(1)))}</text>` : ''}${lbl}</g>`;
+    }).join('');
+    const line = ser.isTrend && pts.length > 1 ? `<polyline fill="none" stroke="#0f2b24" stroke-opacity=".34" stroke-width="1.75" points="${pts.join(' ')}"/>` : '';
+    const avgLine = avg > 0 ? `<line x1="${pL}" y1="${avgY}" x2="${W - pR}" y2="${avgY}" stroke="#94a3b8" stroke-dasharray="3 3"/>` : '';
+    stage.innerHTML = `<svg class="svg-chart" viewBox="0 0 ${W} ${H}" role="img">${grids}${avgLine}${bars}${line}</svg>`;
+    bindDynDrill(stage, list); return;
+  }
+  const pos = items.filter(x => x.v > 0), top = pos.slice(0, 8);
+  if (pos.length > 8) top.push({ key: 'other', label: `Other (${pos.length - 8})`, v: round2(pos.slice(8).reduce((s, x) => s + x.v, 0)) });
+  const sum = top.reduce((s, x) => s + x.v, 0) || 1, R = 60, C = 2 * Math.PI * R; let acc = 0;
+  const arcs = top.map((x, i) => { const f = x.v / sum, len = f * C, off = -acc * C; acc += f; return `<circle style="cursor:pointer" data-didx="${i}" cx="80" cy="80" r="${R}" fill="none" stroke="${PALETTE[i % PALETTE.length]}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 1.5)} ${C}" stroke-dashoffset="${off}" transform="rotate(-90 80 80)"><title>${esc(x.label)}: ${esc(fmtV(x.v))} (${Math.round(f * 100)}%)</title></circle>`; }).join('');
+  stage.innerHTML = `<div class="donut-wrap"><svg width="160" height="160" viewBox="0 0 160 160"><circle cx="80" cy="80" r="${R}" fill="none" stroke="#edf2f8" stroke-width="22"/>${arcs}<text x="80" y="78" text-anchor="middle" font-size="17.5" font-weight="800" fill="#0f243d">${esc(ser.unit === 'h' ? fmtH(total) : String(total))}</text><text x="80" y="95" text-anchor="middle" font-size="10.5" fill="#64748b">${ser.unit === 'h' ? 'total hours' : 'total'}</text></svg><div class="donut-leg">${top.map((x, i) => `<div class="donut-item" data-didx="${i}"><span><i class="swatch" style="background:${PALETTE[i % PALETTE.length]}"></i><strong>${esc(x.label)}</strong></span><span><strong>${esc(fmtV(x.v))}</strong> <small class="muted">(${Math.round(100 * x.v / sum)}%)</small></span></div>`).join('')}</div></div>`;
+  bindDynDrill(stage, top);
+}
+
+function bindDynDrill(container, list) {
+  container.querySelectorAll('[data-didx]').forEach(el => el.onclick = () => {
+    const d = list[Number(el.dataset.didx)]?.drill; if (!d) return;
+    $('rSearch').value = ''; $('rSheet').value = dashCache?.sheetFilter || ''; $('rTopic').value = ''; $('rStatus').value = '';
+    $('rFrom').value = dashCache?.b[0] || ''; $('rTo').value = dashCache?.b[1] || '';
+    if (d.topic) $('rTopic').value = d.topic;
+    if (d.status) $('rStatus').value = d.status;
+    if (d.date) { $('rFrom').value = d.date; $('rTo').value = d.date; }
+    if (d.month) { $('rFrom').value = d.month + '-01'; $('rTo').value = lastDayOf(d.month); }
+    recPage = 0; show('records');
+  });
+}
+
+// ---- TIMESHEET ENTRIES LIST ------------------------------------------------
+function drawRecords() {
+  const q = norm($('rSearch').value), sh = $('rSheet').value, tp = norm($('rTopic').value), st = norm($('rStatus').value), f = $('rFrom').value, t = $('rTo').value;
+  const list = wb.entries.slice().reverse().filter(e =>
+    (!sh || e.sheet_name === sh) &&
+    (!tp || norm(e.topic) === tp) &&
+    (!st || (st === '(not recorded)' ? !e.status : norm(e.status) === st)) &&
+    (!f || e.sort_date >= f) && (!t || e.sort_date <= t) &&
+    (!q || norm([e.date_raw, e.date, e.project, e.description, e.topic, e.status, e.remark, e.sheet_name].join(' ')).includes(q))
+  );
+  const totH = round2(list.reduce((s, e) => s + (e.hours || 0), 0));
+  const days = new Set(list.filter(e => e.date && e.hours > 0).map(e => e.date)).size;
+  $('recSummary').innerHTML = `<span class="pill teal">${fmtH(totH)} h total</span><span class="pill">${list.length} entries</span><span class="pill">${days} days worked</span><span class="pill done">${list.filter(e => e.status_state === 'Completed').length} completed</span>`;
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  recPage = Math.min(recPage, pages - 1);
+  const slice = list.slice(recPage * PAGE_SIZE, (recPage + 1) * PAGE_SIZE);
+  $('recordsTable').innerHTML = slice.length ? `<table><thead><tr><th>Date</th><th>Sheet tab</th><th>Project / program</th><th>Description</th><th>Time window</th><th>Hours</th><th>Status</th><th>Remark</th><th>Action</th></tr></thead><tbody>${slice.map(e => {
+    const timeTxt = [e.start_time, e.end_time].filter(Boolean).join(' – ') || '—';
+    return `<tr><td style="white-space:nowrap"><strong>${esc(e.date || e.date_raw)}</strong>${e.date_invalid ? `<div><span class="pill warn">Fix date</span></div>` : e.date_mismatch ? `<div><span class="pill warn">Tab: ${esc(e.sheet_month)}</span></div>` : ''}</td><td><span class="muted">${esc(trim(e.sheet_name))} · #${e.sheet_row}</span></td><td class="desc"><strong>${esc(e.project || '—')}</strong></td><td class="desc">${esc(e.description || '—')}</td><td style="white-space:nowrap">${esc(timeTxt)}</td><td><strong style="color:#146348">${e.hours_logged ? fmtH(e.hours) + ' h' : '—'}</strong></td><td>${e.status ? `<span class="pill ${e.status_state === 'Completed' ? 'done' : ''}">${esc(e.status)}</span>` : '<span class="muted">—</span>'}</td><td class="desc" style="min-width:120px">${esc(e.remark || '')}</td><td><div class="toolbar" style="flex-wrap:nowrap"><button type="button" data-redit="${esc(e.id)}">Edit</button><button type="button" class="secondary" data-rcopy="${esc(e.id)}">Copy</button><button type="button" class="danger" data-rdel="${esc(e.id)}">🗑</button></div></td></tr>`;
+  }).join('')}</tbody></table>` : '<p class="empty">No matching timesheet rows found.</p>';
+
+  $('recordPager').innerHTML = pages > 1 ? `<button type="button" class="secondary" id="rpPrev" ${recPage === 0 ? 'disabled' : ''}>Previous</button><span class="count">${recPage * PAGE_SIZE + 1}–${Math.min((recPage + 1) * PAGE_SIZE, list.length)} of ${list.length}</span><button type="button" class="secondary" id="rpNext" ${recPage >= pages - 1 ? 'disabled' : ''}>Next</button>` : '';
+  if ($('rpPrev')) $('rpPrev').onclick = () => { recPage--; drawRecords(); };
+  if ($('rpNext')) $('rpNext').onclick = () => { recPage++; drawRecords(); };
+
+  $('recordsTable').querySelectorAll('[data-redit]').forEach(b => b.onclick = () => openEditEntry(b.dataset.redit));
+  $('recordsTable').querySelectorAll('[data-rcopy]').forEach(b => b.onclick = () => duplicateToToday(b.dataset.rcopy));
+  $('recordsTable').querySelectorAll('[data-rdel]').forEach(b => b.onclick = () => promptDelete(b.dataset.rdel));
+}
+
+function promptDelete(id) {
+  const e = wb.entries.find(x => x.id === id); if (!e) return;
+  pendingDeleteId = id;
+  const bar = $('deleteConfirmBar');
+  bar.classList.remove('hidden');
+  bar.innerHTML = `Delete row #${e.sheet_row} on <strong>${esc(trim(e.sheet_name))}</strong> (${esc(e.date || e.date_raw)} · ${esc((e.project || e.description).slice(0, 55))} · ${fmtH(e.hours)} h)? <button type="button" class="danger chip-btn" id="confirmDelYes">Yes, delete row</button> <button type="button" class="secondary chip-btn" id="confirmDelNo">Cancel</button>`;
+  $('confirmDelNo').onclick = () => { pendingDeleteId = null; bar.classList.add('hidden'); };
+  $('confirmDelYes').onclick = async () => {
+    if (saving) return;
+    saving = true; $('confirmDelYes').disabled = true;
+    try {
+      const res = await GSheetsClient.deleteEntry({ sheet_name: e.sheet_name, sheet_row: e.sheet_row, signature: e.signature });
+      bar.classList.add('hidden'); pendingDeleteId = null;
+      if (res?.workbook) applyWorkbook(TimesheetCore.parseWorkbook(res.workbook.sheets, res.workbook));
+      else await refresh(false);
+      msg(`Deleted row #${e.sheet_row} from ${trim(e.sheet_name)}.`);
+    } catch (err) { msg(err.message || String(err), true); }
+    finally { saving = false; }
+  };
+}
+
+// ---- LOG / EDIT ENTRY FORM -------------------------------------------------
+function startNewEntry(dateIso = wb.today) {
+  editingEntry = null; hoursTouched = false;
+  $('entryForm').reset();
+  $('fDate').value = dateIso || wb.today;
+  $('fStatus').value = 'Completed';
+  $('entryHeading').textContent = 'Log daily timesheet entry';
+  $('entrySub').textContent = 'Saves directly into the matching monthly Timesheet tab in your Google Sheet.';
+  $('saveEntryBtn').textContent = 'Save timesheet entry';
+  show('entry');
+  updateEntryMeta();
+}
+
+function openEditEntry(id) {
+  const e = wb.entries.find(x => x.id === id);
+  if (!e) return msg('Entry not found. Refresh first.', true);
+  editingEntry = e; hoursTouched = true;
+  $('fDate').value = e.date || (e.sheet_month ? e.sheet_month + '-01' : wb.today);
+  $('fProject').value = e.project;
+  $('fDesc').value = e.description;
+  $('fStart').value = e.start_time;
+  $('fEnd').value = e.end_time;
+  $('fHours').value = e.hours_logged ? e.hours : '';
+  $('fStatus').value = e.status;
+  $('fRemark').value = e.remark;
+  $('entryHeading').textContent = `Edit row #${e.sheet_row} · ${trim(e.sheet_name)}`;
+  $('entrySub').textContent = e.date_invalid ? `Original raw date in sheet was "${e.date_raw}" — pick the exact date below and save to repair.` : 'Updates this exact row in your Google Sheet after verifying its current values.';
+  $('saveEntryBtn').textContent = 'Update timesheet row';
+  show('entry');
+  updateEntryMeta();
+}
+
+function duplicateToToday(id) {
+  const e = wb.entries.find(x => x.id === id); if (!e) return;
+  startNewEntry(wb.today);
+  $('fProject').value = e.project;
+  $('fDesc').value = e.description;
+  $('fStart').value = e.start_time;
+  $('fEnd').value = e.end_time;
+  $('fHours').value = e.hours_logged ? e.hours : '';
+  $('fStatus').value = e.status || 'Completed';
+  $('fRemark').value = e.remark;
+  hoursTouched = true;
+  updateEntryMeta();
+  msg('Copied task details to today — adjust time or hours and save.');
+}
+
+function autoCalcEntryHours(force = false) {
+  if (!force && hoursTouched && trim($('fHours').value) !== '') return;
+  const calc = TimesheetCore.calcDurationHours($('fStart').value, $('fEnd').value);
+  if (calc !== null) { $('fHours').value = calc; updateEntryMeta(); }
+}
+
+function updateEntryMeta() {
+  const iso = $('fDate').value || wb.today, ym = iso.slice(0, 7);
+  const resolved = TimesheetCore.resolveTargetTab(wb.tabs, ym);
+  $('targetTabHint').textContent = editingEntry
+    ? `Editing ${trim(editingEntry.sheet_name)} (row #${editingEntry.sheet_row})`
+    : (resolved?.exists ? `Target tab: ${trim(resolved.title)}` : `Will auto-create tab: ${resolved?.title || TimesheetCore.canonicalTabTitle(ym)}`);
+
+  const draftH = Number($('fHours').value) || 0;
+  const sameDaySaved = round2(wb.entries.filter(e => e.date === iso && e.id !== editingEntry?.id).reduce((s, e) => s + (e.hours || 0), 0));
+  const sameMonthSaved = round2(wb.entries.filter(e => e.month === ym && e.id !== editingEntry?.id).reduce((s, e) => s + (e.hours || 0), 0));
+  $('entryCards').innerHTML =
+    `<div class="entry-card"><span class="muted">Hours on ${esc(iso)} (incl. this form)</span><strong>${fmtH(sameDaySaved + draftH)} h</strong><span class="muted">${fmtH(sameDaySaved)} h already saved</span></div>` +
+    `<div class="entry-card"><span class="muted">${esc(TimesheetCore.monthLabel(ym))} total (incl. this form)</span><strong>${fmtH(sameMonthSaved + draftH)} h</strong><span class="muted">${fmtH(sameMonthSaved)} h already saved</span></div>` +
+    `<div class="entry-card"><span class="muted">Destination worksheet</span><strong style="font-size:15.5px;margin-top:6px">${esc(trim(editingEntry ? editingEntry.sheet_name : resolved?.title || ''))}</strong><span class="muted">${editingEntry ? 'Verified in-place update' : (resolved?.exists ? 'Appends to existing tab' : 'Clones formatted template')}</span></div>`;
+}
+
+async function submitEntryForm(ev) {
+  ev.preventDefault();
+  if (saving) return;
+  let prep;
+  try {
+    prep = TimesheetCore.prepareRow({
+      date: $('fDate').value,
+      project: $('fProject').value,
+      description: $('fDesc').value,
+      start_time: $('fStart').value,
+      end_time: $('fEnd').value,
+      hours: $('fHours').value,
+      status: $('fStatus').value,
+      remark: $('fRemark').value
+    });
+  } catch (err) { return msg(err.message, true); }
+
+  const dayOther = wb.entries.filter(e => e.date === prep.iso && e.id !== editingEntry?.id).reduce((s, e) => s + (e.hours || 0), 0);
+  if (dayOther + prep.cells[5] > 24) {
+    return msg(`Total hours on ${prep.iso} would be ${fmtH(dayOther + prep.cells[5])} h (over 24 h). Adjust Effort Hours before saving.`, true);
+  }
+
+  saving = true; $('saveEntryBtn').disabled = true; $('saveAndNewBtn').disabled = true;
+  msg('Saving to Google Sheet…');
+  try {
+    const payload = editingEntry
+      ? { mode: 'edit', sheet_name: editingEntry.sheet_name, sheet_row: editingEntry.sheet_row, signature: editingEntry.signature, move_month: false, month: prep.month, cells: prep.cells }
+      : { mode: 'add', month: prep.month, cells: prep.cells };
+    const res = await GSheetsClient.saveEntry(payload);
+    if (res?.workbook) applyWorkbook(TimesheetCore.parseWorkbook(res.workbook.sheets, res.workbook));
+    else await refresh(false);
+    const dest = trim(res?.saved_sheet || payload.sheet_name || '');
+    msg(`Saved ${fmtH(prep.cells[5])} h on ${prep.iso} to ${dest} (row #${res?.saved_row || ''}).`);
+    if (saveAnother) { saveAnother = false; startNewEntry(prep.iso); }
+    else { editingEntry = null; hoursTouched = false; $('entryForm').reset(); $('fDate').value = wb.today; $('fStatus').value = 'Completed'; show('records'); }
+  } catch (err) { msg(err.message || String(err), true); }
+  finally { saving = false; $('saveEntryBtn').disabled = false; $('saveAndNewBtn').disabled = false; saveAnother = false; }
+}
+
+// ---- FAST GRID ENTRY -------------------------------------------------------
+function updateFastBadge() {
+  const n = fastDrafts.size;
+  $('fastDirtyBadge').textContent = `${n} unsaved row${n === 1 ? '' : 's'}`;
+  $('fastSaveBtn').disabled = saving || n === 0;
+}
+
+function addFastNewRows(count = 1) {
+  const sheetName = $('feSheet').value || (wb.tabs[wb.tabs.length - 1]?.sheet_name || '');
+  const tabObj = wb.tabs.find(t => t.sheet_name === sheetName);
+  const defDate = tabObj?.month && tabObj.month !== wb.today.slice(0, 7) ? `${tabObj.month}-01` : wb.today;
+  for (let i = 0; i < count; i++) {
+    const id = `new:${++fastSeq}`;
+    fastDrafts.set(id, { mode: 'add', id, date: defDate, project: '', description: '', start_time: '', end_time: '', hours: '', status: 'Completed', remark: '' });
+  }
+  drawFastGrid();
+}
+
+function drawFastGrid() {
+  const sheetName = $('feSheet').value || (wb.tabs[wb.tabs.length - 1]?.sheet_name || '');
+  if ($('feSheet').value !== sheetName && sheetName) $('feSheet').value = sheetName;
+  const q = norm($('feSearch').value);
+  const newRows = [...fastDrafts.values()].filter(d => d.mode === 'add');
+  const existing = wb.entries.filter(e => (!sheetName || e.sheet_name === sheetName) && (!q || norm([e.date_raw, e.project, e.description, e.remark].join(' ')).includes(q)));
+
+  const renderRow = (r, isNew) => {
+    const d = fastDrafts.get(r.id) || r;
+    const dirty = fastDrafts.has(r.id);
+    return `<tr data-fid="${esc(r.id)}" class="${dirty ? 'fe-dirty' : ''}">
+      <td style="font-weight:700;white-space:nowrap">${isNew ? `<span class="pill teal">New</span>` : `#${r.sheet_row}`}${dirty ? ` <button type="button" class="secondary chip-btn" data-fundo="${esc(r.id)}" title="Undo row">↶</button>` : ''}</td>
+      <td><input type="date" data-fk="date" value="${esc(d.date || '')}" style="width:136px"></td>
+      <td><input data-fk="project" list="projectList" value="${esc(d.project || '')}" placeholder="Project / program" style="width:230px"></td>
+      <td><input data-fk="description" value="${esc(d.description || '')}" placeholder="Description" style="width:250px"></td>
+      <td><input data-fk="start_time" value="${esc(d.start_time || '')}" placeholder="9:30 AM" style="width:96px"></td>
+      <td><input data-fk="end_time" value="${esc(d.end_time || '')}" placeholder="6:00 PM" style="width:96px"></td>
+      <td><input type="number" min="0" max="24" step="0.25" data-fk="hours" value="${esc(d.hours !== undefined && d.hours !== '' ? d.hours : (r.hours_logged ? r.hours : ''))}" placeholder="0.0" style="width:78px"></td>
+      <td><input data-fk="status" list="statusList" value="${esc(d.status || '')}" placeholder="Completed" style="width:115px"></td>
+      <td><input data-fk="remark" value="${esc(d.remark || '')}" placeholder="Remark" style="width:150px"></td>
+    </tr>`;
+  };
+
+  $('fastGridWrap').innerHTML = `<table><thead><tr><th>Row</th><th>Date *</th><th>Project / program *</th><th>Description</th><th>Start time</th><th>End time</th><th>Hours *</th><th>Status</th><th>Remark</th></tr></thead><tbody>${newRows.map(r => renderRow(r, true)).join('')}${existing.map(r => renderRow(r, false)).join('') || (!newRows.length ? '<tr><td colspan="9" class="empty" style="padding:14px">No rows in this tab yet — click "+ Add row" above.</td></tr>' : '')}</tbody></table>`;
+  updateFastBadge();
+}
+
+function bindEvents() {
+  document.querySelectorAll('.nav [data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
+  window.addEventListener('scroll', () => $('appChrome')?.classList.toggle('is-scrolled', window.scrollY > 4), { passive: true });
+  $('refreshBtn').onclick = () => refresh(true);
+  $('retryBtn').onclick = () => refresh(true);
+  if (location.hash.includes('surface=sidebar') || window.innerWidth < 500) {
+    $('expandBtn').classList.remove('hidden');
+    $('expandBtn').onclick = () => GSheetsClient.openExpanded().catch(e => msg(e.message, true));
+  }
+
+  // Dashboard controls
+  for (const id of ['dPeriod', 'dMonth', 'dFromMonth', 'dToMonth', 'dFrom', 'dTo', 'dSheet']) $(id).onchange = drawDashboard;
+  $('quickPeriods').onclick = e => {
+    const b = e.target.closest('[data-qp]'); if (!b) return;
+    const k = b.dataset.qp, lm = latestMonth();
+    $('dSheet').value = '';
+    if (k === 'latest') { $('dPeriod').value = 'month'; $('dMonth').value = lm; }
+    else if (k === 'prev') { $('dPeriod').value = 'month'; $('dMonth').value = shiftMonth(lm, -1); }
+    else if (k === '3m') { $('dPeriod').value = 'months'; $('dFromMonth').value = shiftMonth(lm, -2); $('dToMonth').value = lm; }
+    else $('dPeriod').value = 'all';
+    drawDashboard();
+  };
+  $('quickLogBtn').onclick = () => startNewEntry(wb.today);
+  for (const [id, key] of [['dynDim', 'dim'], ['dynMetric', 'metric'], ['dynViz', 'viz']]) {
+    $(id).onclick = e => {
+      const b = e.target.closest(`[data-${key}]`); if (!b) return;
+      const prev = dynCfg.dim; dynCfg[key] = b.dataset[key];
+      if (key === 'dim') { if (dynCfg.dim === 'trend') dynCfg.viz = 'cols'; else if (prev === 'trend' && dynCfg.viz === 'cols') dynCfg.viz = 'bars'; }
+      renderDynChart();
+    };
+  }
+  $('createTabBtn').onclick = async () => {
+    const ym = $('newTabMonth').value;
+    if (!/^\d{4}-\d{2}$/.test(ym)) return msg('Select a month first.', true);
+    saving = true; $('createTabBtn').disabled = true;
+    try {
+      const res = await GSheetsClient.ensureMonthTab(ym);
+      if (res?.workbook) applyWorkbook(TimesheetCore.parseWorkbook(res.workbook.sheets, res.workbook));
+      else await refresh(false);
+      msg(res?.created ? `Created formatted tab "${res.sheet_name}".` : `Tab "${res?.sheet_name}" already exists.`);
+    } catch (e) { msg(e.message || String(e), true); }
+    finally { saving = false; $('createTabBtn').disabled = false; }
+  };
+
+  // Records filters
+  $('rSearch').oninput = debounce(() => { recPage = 0; drawRecords(); }, 180);
+  for (const id of ['rSheet', 'rTopic', 'rStatus', 'rFrom', 'rTo']) $(id).onchange = () => { recPage = 0; drawRecords(); };
+  $('clearRecFilters').onclick = () => { for (const id of ['rSearch', 'rSheet', 'rTopic', 'rStatus', 'rFrom', 'rTo']) $(id).value = ''; recPage = 0; drawRecords(); };
+
+  // Entry form
+  $('fDate').onchange = updateEntryMeta;
+  $('fStart').oninput = () => autoCalcEntryHours(false);
+  $('fEnd').oninput = () => autoCalcEntryHours(false);
+  $('fHours').oninput = () => { hoursTouched = trim($('fHours').value) !== ''; updateEntryMeta(); };
+  $('entryForm').querySelectorAll('[data-hchip]').forEach(btn => btn.onclick = () => {
+    const k = btn.dataset.hchip;
+    if (k === 'auto') { hoursTouched = false; autoCalcEntryHours(true); return; }
+    const cur = Number($('fHours').value) || TimesheetCore.calcDurationHours($('fStart').value, $('fEnd').value) || 0;
+    $('fHours').value = Math.max(0, round2(cur + Number(k)));
+    hoursTouched = true; updateEntryMeta();
+  });
+  $('saveAndNewBtn').onclick = () => { saveAnother = true; $('entryForm').requestSubmit(); };
+  $('entryForm').onsubmit = submitEntryForm;
+
+  // Fast Grid
+  $('feSheet').onchange = drawFastGrid;
+  $('feSearch').oninput = debounce(drawFastGrid, 180);
+  $('fastAdd1').onclick = () => addFastNewRows(1);
+  $('fastAdd5').onclick = () => addFastNewRows(5);
+  $('fastDiscardBtn').onclick = () => { fastDrafts.clear(); drawFastGrid(); msg('Discarded unsaved Fast Grid changes.'); };
+  $('fastGridWrap').addEventListener('input', e => {
+    const tr = e.target.closest('tr[data-fid]'); if (!tr) return;
+    const id = tr.dataset.fid, fk = e.target.dataset.fk; if (!fk) return;
+    let draft = fastDrafts.get(id);
+    if (!draft) {
+      const base = wb.entries.find(x => x.id === id); if (!base) return;
+      draft = { mode: 'edit', id, sheet_name: base.sheet_name, sheet_row: base.sheet_row, signature: base.signature, date: base.date, project: base.project, description: base.description, start_time: base.start_time, end_time: base.end_time, hours: base.hours_logged ? base.hours : '', status: base.status, remark: base.remark };
+      fastDrafts.set(id, draft);
+      tr.classList.add('fe-dirty');
+    }
+    draft[fk] = e.target.value;
+    if ((fk === 'start_time' || fk === 'end_time') && trim(draft.hours) === '') {
+      const calc = TimesheetCore.calcDurationHours(draft.start_time, draft.end_time);
+      if (calc !== null) { draft.hours = calc; tr.querySelector('[data-fk="hours"]').value = calc; }
+    }
+    updateFastBadge();
+  });
+  $('fastGridWrap').addEventListener('click', e => {
+    const u = e.target.closest('[data-fundo]'); if (!u) return;
+    fastDrafts.delete(u.dataset.fundo); drawFastGrid();
+  });
+  $('fastSaveBtn').onclick = async () => {
+    if (saving || !fastDrafts.size) return;
+    const edits = [];
+    try {
+      for (const d of fastDrafts.values()) {
+        if (d.mode === 'add' && !trim(d.project) && !trim(d.description) && trim(d.hours) === '') continue;
+        const p = TimesheetCore.prepareRow(d);
+        edits.push(d.mode === 'edit'
+          ? { mode: 'edit', sheet_name: d.sheet_name, sheet_row: d.sheet_row, signature: d.signature, month: p.month, cells: p.cells }
+          : { mode: 'add', month: p.month, cells: p.cells });
+      }
+    } catch (err) { return msg('Fast Grid validation: ' + err.message, true); }
+    if (!edits.length) { fastDrafts.clear(); drawFastGrid(); return; }
+    saving = true; updateFastBadge(); msg(`Saving ${edits.length} row${edits.length === 1 ? '' : 's'} to Google Sheet…`);
+    try {
+      const res = await GSheetsClient.saveBatch({ edits });
+      fastDrafts.clear();
+      if (res?.workbook) applyWorkbook(TimesheetCore.parseWorkbook(res.workbook.sheets, res.workbook));
+      else await refresh(false);
+      msg(`Saved ${res?.saved_count || edits.length} row${edits.length === 1 ? '' : 's'} to Google Sheet.`);
+    } catch (err) { msg(err.message || String(err), true); }
+    finally { saving = false; updateFastBadge(); }
+  };
+
+  TimesheetReports.mount({
+    getData: () => wb,
+    exportFile: payload => GSheetsClient.exportFile(payload)
+  });
+  globalThis.TrackerDropdowns?.install();
+}
+
+bindEvents();
+refresh(false);
+</script>
+</body>
+</html>
