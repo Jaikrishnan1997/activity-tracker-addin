@@ -133,15 +133,32 @@ async function setVal(sel,val){await p.fill(sel,val)}
   await p.keyboard.press('Escape');
   // N reports
   await p.click('nav [data-tab=reports]');await p.waitForTimeout(250);
-  ok('Reports tab renders with presets',(await p.$$('#rpPresets [data-preset]')).length===5);
+  ok('Reports tab opens on Standard reports with 6 fixed reports',(await p.$$('#rpCards [data-std]')).length===6&&await p.isVisible('#rpStd')&&!(await p.isVisible('#rpCustom')));
   const expected=await p.evaluate(()=>{const b=new Date();const m=b.getFullYear()+'-'+String(b.getMonth()+1).padStart(2,'0');return Math.round(data.events.filter(e=>e.activity_date.startsWith(m)&&e.actor==='Ravi'&&e.hours>0).reduce((n,e)=>n+e.hours,0)*100)/100});
-  await p.click('[data-preset=mine_month]');await p.waitForTimeout(300);
-  ok('My month · day by day total matches entries',(await txt('#rpCount')).includes(expected+' h'),await txt('#rpCount')+' expected '+expected);
+  ok('Ticket effort summary is the default standard report',await p.$eval('#rpCards [data-std=ticket_effort]',b=>b.classList.contains('on')));
+  ok('Ticket effort summary: this month only, total matches entries',(await txt('#rpCount')).includes(expected+' h'),await txt('#rpCount')+' expected '+expected);
+  ok('Ticket effort summary columns',(await p.$$eval('#rpPreview th',t=>t.map(x=>x.textContent).join('|')))==='Entry ID|Ticket number|Ticket description|Module|Project|Current status|Days worked|Effort hours|Daily notes',await p.$$eval('#rpPreview th',t=>t.map(x=>x.textContent).join('|')));
+  const [dl0]=await Promise.all([p.waitForEvent('download'),p.click('#rpDownload')]);
+  ok('Standard report downloads .xlsx',dl0.suggestedFilename().endsWith('.xlsx')&&dl0.suggestedFilename().includes('Ticket-effort-Ravi'),dl0.suggestedFilename());
+  await selectVal('#rpSPeriod','months');await p.waitForTimeout(250);
+  ok('From month - to month fields shown',await p.isVisible('#rpSFromMonth')&&await p.isVisible('#rpSToMonth')&&!(await p.isVisible('#rpSMonth')));
+  await selectVal('#rpSPeriod','month');await p.waitForTimeout(150);
+  await p.click('[data-std=timesheet]');await p.waitForTimeout(300);
+  ok('Timesheet total matches entries',(await txt('#rpCount')).includes(expected+' h'),await txt('#rpCount')+' expected '+expected);
   ok('Timesheet preview has day columns + total',await p.$$eval('#rpPreview th',t=>t.some(x=>/^\d\d (Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(x.textContent))&&t.at(-1).textContent==='Total hours'));
-  const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#rpDownload')]);const path=await dl.path();require('fs').copyFileSync(path,'/tmp/ui-export.xlsx');
+  const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#rpDownload')]);const path=await dl.path();require('fs').copyFileSync(path,require('path').join(require('os').tmpdir(),'ui-export.xlsx'));
   ok('Download Excel produces .xlsx',dl.suggestedFilename().endsWith('.xlsx')&&dl.suggestedFilename().includes('Timesheet'),dl.suggestedFilename());
-  await p.click('[data-preset=team_module]');await p.waitForTimeout(250);
-  ok('Team by module & consultant summary',(await p.$$eval('#rpPreview th',t=>t.map(x=>x.textContent).join('|'))).startsWith('Module|Consultant|Hours'));
+  await p.click('[data-std=team_module]');await p.waitForTimeout(250);
+  ok('Team by module & consultant summary (whose work locked to team)',(await p.$$eval('#rpPreview th',t=>t.map(x=>x.textContent).join('|'))).startsWith('Module|Consultant|Hours')&&await p.$eval('#rpSWho',s=>s.disabled&&s.value==='all'));
+  await p.click('#rpCustomise');await p.waitForTimeout(250);
+  ok('Customise copies the standard report into the builder',await p.isVisible('#rpCustom')&&!(await p.isVisible('#rpStd'))&&await p.$eval('#rpType',s=>s.value==='summary'));
+  await p.click('#rpOpts [data-greset=clear]');await p.waitForTimeout(100);
+  for(const k of ['entry_id','ticket','module','project','month']){await p.click(`#rpOpts [data-groups] input[value=${k}]`);await p.waitForTimeout(40)}
+  await p.click('#rpOpts [data-checks=measures] input[value=notes]');await p.waitForTimeout(300);
+  ok('Dynamic summary: 5 custom fields in chosen order + daily notes',(await p.$$eval('#rpPreview th',t=>t.map(x=>x.textContent).join('|'))).startsWith('Entry ID|Ticket number|Module|Project|Month|Hours')&&(await p.$$eval('#rpPreview th',t=>t.at(-1).textContent))==='Daily notes');
+  await selectVal('#rpType','effort');await p.waitForTimeout(250);
+  await p.click('#rpOpts [data-checks=effortColumns] input[value=consultant]');await p.waitForTimeout(300);
+  ok('Custom ticket effort: ticking Consultant gives one line per consultant',(await p.$$eval('#rpPreview th',t=>t[0].textContent))==='Consultant');
   await selectVal('#rpType','detail');await p.waitForTimeout(250);
   await p.click('#rpOpts [data-all=columns]');await p.waitForTimeout(250);
   const allCols=await p.$$eval('#rpPreview th',t=>t.length);
@@ -158,6 +175,8 @@ async function setVal(sel,val){await p.fill(sel,val)}
   await selectVal('#rpPeriod','range');await p.fill('#rpFrom','2026-12-10');await p.dispatchEvent('#rpFrom','change');await p.fill('#rpTo','2026-12-01');await p.dispatchEvent('#rpTo','change');await p.waitForTimeout(300);
   ok('Invalid range blocks export',await p.$eval('#rpDownload',b=>b.disabled));
   await p.click('#rpReset');await p.waitForTimeout(200);
+  await p.click('#reports [data-mode=standard]');await p.waitForTimeout(200);
+  ok('Back to Standard reports',await p.isVisible('#rpStd')&&!(await p.isVisible('#rpCustom')));
   // O earlier features still fine after new tabs
   await p.click('nav [data-tab=dashboard]');ok('Dashboard still renders after reports',(await txt('#metrics')).includes('Logged effort'));
   ok('No page errors or browser dialogs (end)',R.errors.length===0,R.errors.join(' | '));

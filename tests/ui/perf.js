@@ -13,7 +13,7 @@ const real=require('./real');
   await p.click('nav [data-tab=fast]');await p.fill('#fastGrid tbody tr:nth-child(1) [data-field=hours]','1');await p.fill('#fastGrid tbody tr:nth-child(2) [data-field=hours]','1');
   t=Date.now();await p.click('#fastSave');await p.waitForFunction(()=>/Saved|changed|Retry/.test(document.getElementById('fastNote').textContent),null,{timeout:60000});
   console.log('Fast Entry 2-row hours save:',Date.now()-t,'ms ·',await sync());
-  t=Date.now();await p.click('nav [data-tab=reports]');await p.click('[data-preset=team_people]');await p.waitForFunction(()=>/sheets/.test(document.getElementById('rpCount').textContent),null,{timeout:60000});console.log('Reports team month preview:',Date.now()-t,'ms ·',await p.textContent('#rpCount'));
+  t=Date.now();await p.click('nav [data-tab=reports]');await p.click('[data-std=team_people]');await p.waitForFunction(()=>/sheets/.test(document.getElementById('rpCount').textContent),null,{timeout:60000});console.log('Reports team month preview:',Date.now()-t,'ms ·',await p.textContent('#rpCount'));
   t=Date.now();const [dl]=await Promise.all([p.waitForEvent('download',{timeout:60000}),p.click('#rpDownload')]);console.log('Team month export download:',Date.now()-t,'ms ·',dl.suggestedFilename());
   console.log('errors',R.errors);await R.close();
 })().catch(e=>{console.error(e.message);process.exit(1)});

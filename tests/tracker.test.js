@@ -269,6 +269,82 @@ test('large workbook: 1 lakh tickets + 2.5 lakh history readable', async () => {
   global.gc?.();console.log(`    read 1L/2.5L: heap ${(process.memoryUsage().heapUsed/1e6).toFixed(0)} MB (incl. mock workbook), ${Date.now() - t} ms, ${book.syncs} syncs, largest sync ${(book.maxBytes / 1e6).toFixed(2)} MB`);
 });
 
+test('reports: ticket effort summary counts only hours inside the period', async () => {
+  global.TrackerStore = S;
+  const { TrackerReports, TrackerXlsx } = require(path.join(__dirname, '..', dir, 'reports.js'));
+  const book = workbook(3, 0); install(book);
+  const d = await S.read();
+  const ev = (id, entry, date, actor, hours, note) => S.mapEvent([id, entry, date, date + 'T10:00:00Z', actor, 'edit', note, hours, '', 'Open', 'Consultant', '{}']);
+  d.events = [
+    ev('L1', 'TRK-0001', '2026-11-20', 'Ravi', 3, 'Analysis'), ev('L2', 'TRK-0001', '2026-11-21', 'Ravi', 4, 'Config'),
+    ev('L3', 'TRK-0001', '2026-12-02', 'Ravi', 2, 'Testing'), ev('L4', 'TRK-0001', '2026-12-03', 'Ravi', 2.5, 'Fix'),
+    ev('L5', 'TRK-0001', '2026-12-09', 'Ravi', 1, ''), ev('L6', 'TRK-0001', '2026-12-04', 'Anu', 5, 'Review'),
+    ev('L7', 'TRK-0002', '2026-12-05', 'Ravi', 1.5, 'Call'), ev('L8', 'TRK-0003', '2027-01-02', 'Ravi', 8, 'Next year')
+  ].reverse();
+  d.today = '2026-12-18';
+  const byId = new Map(d.rows.map(r => [r['Entry ID'], r])), rowById = id => byId.get(id);
+  const def = TrackerReports.STANDARD.find(r => r.key === 'ticket_effort');
+  const run = (o) => TrackerReports.build(d, { type: 'effort', effortColumns: def.o(o.who || 'me').effortColumns, ...o }, rowById, { preview: true }).main;
+  const H = m => m.columns.findIndex(c => c.label === 'Effort hours');
+  // Ravi, December only: ticket 1 = 2 + 2.5 + 1 (November hours excluded), ticket 2 = 1.5
+  let m = run({ consultant: 'Ravi', period: 'month', month: '2026-12' });
+  assert.deepStrictEqual(m.columns.map(c => c.label), ['Entry ID', 'Ticket number', 'Ticket description', 'Module', 'Project', 'Current status', 'Days worked', 'Effort hours', 'Daily notes']);
+  assert.strictEqual(m.rows.length, 3);
+  assert.strictEqual(m.rows[0][0], 'TRK-0001'); assert.strictEqual(m.rows[0][H(m)], 5.5); assert.strictEqual(m.rows[0][6], 3);
+  assert.strictEqual(m.rows[0][8], '02-Dec (2 h): Testing\n03-Dec (2.5 h): Fix');
+  assert.strictEqual(m.rows[1][H(m)], 1.5); assert.strictEqual(m.rows[2][H(m)], 7);
+  // From month to month: November + December
+  m = run({ consultant: 'Ravi', period: 'months', fromMonth: '2026-11', toMonth: '2026-12' });
+  assert.strictEqual(m.rows[0][H(m)], 12.5); assert.strictEqual(m.rows.at(-1)[H(m)], 14);
+  // Date range
+  m = run({ consultant: 'Ravi', period: 'range', from: '2026-12-03', to: '2026-12-05' });
+  assert.strictEqual(m.rows.at(-1)[H(m)], 4);
+  // Team: one line per consultant + ticket
+  m = run({ who: 'all', consultant: '', period: 'month', month: '2026-12' });
+  assert.strictEqual(m.columns[0].label, 'Consultant');
+  assert.deepStrictEqual(m.rows.slice(0, -1).map(r => r[0] + ':' + r[2] + ':' + r[H(m)]), ['Anu:INC100001:5', 'Ravi:INC100001:5.5', 'Ravi:INC100002:1.5']);
+  // Team without consultant column: one line per ticket, notes carry the name
+  m = run({ consultant: '', period: 'month', month: '2026-12' });
+  assert.strictEqual(m.rows[0][H(m)], 10.5); assert.ok(m.rows[0][8].includes('04-Dec \u00b7 Anu (5 h): Review'));
+  // Dynamic summary: arbitrary >3 group fields in chosen order + hours, days, daily notes across Nov..Dec
+  const ds = TrackerReports.build(d, {
+    type: 'summary', consultant: 'Ravi', period: 'months', fromMonth: '2026-11', toMonth: '2026-12',
+    groups: ['month', 'entry_id', 'ticket', 'description', 'module', 'project'],
+    measures: ['hours', 'days', 'notes']
+  }, rowById, { preview: true }).main;
+  assert.deepStrictEqual(ds.columns.map(c => c.label), ['Month', 'Entry ID', 'Ticket number', 'Ticket description', 'Module', 'Project', 'Hours', 'Days worked', 'Daily notes']);
+  assert.strictEqual(ds.rows.length, 4); // Nov TRK-1 (7h), Dec TRK-1 (5.5h), Dec TRK-2 (1.5h), + Total (14h)
+  assert.strictEqual(ds.rows[0][0], 'Nov-2026'); assert.strictEqual(ds.rows[0][6], 7); assert.strictEqual(ds.rows[0][7], 2);
+  assert.strictEqual(ds.rows[1][0], 'Dec-2026'); assert.strictEqual(ds.rows[1][6], 5.5); assert.strictEqual(ds.rows[1][7], 3);
+  assert.strictEqual(ds.rows[3][6], 14);
+  // Excel file builds
+  const full = TrackerReports.build(d, { type: 'effort', consultant: 'Ravi', period: 'month', month: '2026-12' }, rowById, {});
+  const bytes = await TrackerXlsx.build(full.sheets);
+  assert.ok(bytes.length > 500 && bytes[0] === 0x50 && bytes[1] === 0x4b);
+  // Date index gives the same entries as a full scan for every report type
+  for (const type of ['detail', 'timesheet', 'summary', 'tickets'])
+    for (const o of [{ period: 'month', month: '2026-11' }, { period: 'all' }, { period: 'range', from: '2026-12-04', to: '2027-01-02' }]) {
+      const r = TrackerReports.build(d, { type, ...o }, rowById, { preview: true });
+      const b = o.period === 'all' ? ['', ''] : o.period === 'month' ? ['2026-11-01', '2026-11-30'] : [o.from, o.to];
+      assert.strictEqual(r.acts, d.events.filter(e => (!b[0] || e.activity_date >= b[0]) && (!b[1] || e.activity_date <= b[1])).length, type + ' ' + o.period);
+    }
+});
+
+test('reports: month report on 2.5 lakh history is fast after the first index', async () => {
+  global.TrackerStore = S;
+  const { TrackerReports } = require(path.join(__dirname, '..', dir, 'reports.js'));
+  const rows = Array.from({ length: 20000 }, (_, i) => ({ 'Entry ID': 'TRK-' + i, 'Ticket Number': 'INC' + i, 'Ticket Description': 'D', Module: 'MM', Project: 'P', Status: 'Open', 'Assigned To': 'Ravi' }));
+  const byId = new Map(rows.map(r => [r['Entry ID'], r]));
+  const events = Array.from({ length: 250000 }, (_, i) => ({ id: 'L' + i, entry_id: 'TRK-' + (i % 20000), activity_date: '2026-' + String(1 + i % 12).padStart(2, '0') + '-' + String(1 + i % 28).padStart(2, '0'), saved_at: '', actor: i % 3 ? 'Ravi' : 'Anu', action: 'edit', note: 'n', hours: 1, status: 'Open', changes: {} }));
+  const d = { rows, events, people: ['Anu', 'Ravi'], options: {}, today: '2026-12-18' };
+  TrackerReports.build(d, { type: 'effort', consultant: 'Ravi', period: 'month', month: '2026-12' }, id => byId.get(id), { preview: true });
+  const t = Date.now();
+  for (let i = 0; i < 5; i++) TrackerReports.build(d, { type: 'effort', consultant: 'Ravi', period: 'month', month: '2026-12' }, id => byId.get(id), { preview: true });
+  const ms = (Date.now() - t) / 5;
+  console.log(`    effort month report on 2.5L history: ${ms.toFixed(0)} ms per build`);
+  assert.ok(ms < 1500);
+});
+
 (async () => {
   let failed = 0;
   for (const [name, fn] of tests) {

@@ -30,7 +30,8 @@ const TrackerXlsx=(()=>{
     for(const p of all){out.set(p,o);o+=p.length}
     return out;
   }
-  const esc=v=>String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const cap=v=>{const s=String(v);return s.length>32760?s.slice(0,32759)+'…':s};
+  const esc=v=>cap(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const col=i=>{let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
   const serial=iso=>Date.UTC(+iso.slice(0,4),+iso.slice(5,7)-1,+iso.slice(8,10))/86400000+25569;
   const ISO=/^\d{4}-\d{2}-\d{2}$/;
@@ -143,46 +144,89 @@ const TrackerReports=(()=>{
     ['resolved','Resolved date','date',12,x=>x.r['Resolved Date']],
     ['ageing','Ageing (days)','number',10,x=>x.r['Ageing (Days)']===''?'':Number(x.r['Ageing (Days)'])],
     ['hours','Hours in period','hours',10,x=>round(x.t.hours)],
+    ['days','Days worked in period','number',10,x=>x.t.days.size],
     ['entries','Entries in period','number',9,x=>x.t.entries],
     ['people','Consultants who logged','text',22,x=>[...x.t.people.values()].map(p=>p.name).join(' / ')],
     ['first','First activity in period','date',12,x=>x.t.first],
     ['last','Last activity in period','date',12,x=>x.t.last],
+    ['notes','Daily notes in period','long',55,x=>{const s=x.t.notes.join('\n');return s.length>32000?s.slice(0,32000)+'…':s}],
     ['all_hours','Hours all time','hours',10,x=>round(x.all?.hours||0)]
   ].map(([key,label,type,width,get])=>({key,label,type,width,get}));
   const TKT_DEFAULT=['ticket','description','modules','assigned','project','status','pending','created','resolved','hours','entries'];
-  // Summary groups and measures
+  // Ticket effort summary (one row per ticket, or per consultant + ticket when Consultant is
+  // chosen). Only entries inside the period count. ctx = {id, r, who, person, hours, entries, days, first, last, notes}
+  const EFF=[
+    ['consultant','Consultant','text',18,x=>x.who],
+    ['entry_id','Entry ID','text',11,x=>x.r?.['Entry ID']||x.id],
+    ['ticket','Ticket number','text',16,x=>x.r?.['Ticket Number']||''],
+    ['description','Ticket description','long',40,x=>x.r?.['Ticket Description']||(x.r?'':'Ticket not in Tracker')],
+    ['brief','Brief description','long',40,x=>x.r?.['Brief Description']||''],
+    ['type','Type','text',12,x=>x.r?.Type||''],
+    ['module','Module','text',14,x=>x.r?(x.person?modulesOf(x.r,x.person):TrackerStore.modulesFor(x.r,'').join(' / ')):''],
+    ['project','Project','text',14,x=>x.r?.Project||''],
+    ['requested','Requested by','text',16,x=>x.r?.['Requested by']||''],
+    ['status','Current status','text',13,x=>x.r?.Status||''],
+    ['pending','Pending with','text',15,x=>x.r?.['Pending With']||''],
+    ['created','Ticket created','date',12,x=>x.r?.['Created Date']||''],
+    ['resolved','Ticket resolved','date',12,x=>x.r?.['Resolved Date']||''],
+    ['first','First day in period','date',12,x=>x.first],
+    ['last','Last day in period','date',12,x=>x.last],
+    ['days','Days worked','number',8,x=>x.days.size],
+    ['entries','Entries','number',8,x=>x.entries],
+    ['hours','Effort hours','hours',10,x=>round(x.hours)],
+    ['notes','Daily notes','long',60,x=>{const s=x.notes.join('\n');return s.length>32000?s.slice(0,32000)+'…':s}]
+  ].map(([key,label,type,width,get])=>({key,label,type,width,get}));
+  const EFF_DEFAULT=['entry_id','ticket','description','module','project','status','days','hours','notes'];
+  // Summary groups and measures (dynamic multi-field grouping in any user-chosen order)
   const GROUPS={
     consultant:{label:'Consultant',get:x=>x.e.actor||'Unknown'},
     month:{label:'Month',get:x=>ISO.test(x.e.activity_date)?monthOf(x.e.activity_date):'',type:'month'},
     week:{label:'Week starting',get:x=>ISO.test(x.e.activity_date)?weekOf(x.e.activity_date):'',type:'date'},
     date:{label:'Date',get:x=>x.e.activity_date,type:'date'},
-    ticket:{label:'Ticket',get:x=>x.r?(x.r['Ticket Number']||x.e.entry_id):x.e.entry_id,extra:x=>x.r?.['Ticket Description']||''},
+    entry_id:{label:'Entry ID',get:x=>x.r?.['Entry ID']||x.e.entry_id},
+    ticket:{label:'Ticket number',get:x=>x.r?(x.r['Ticket Number']||x.e.entry_id):x.e.entry_id},
+    description:{label:'Ticket description',get:x=>x.r?.['Ticket Description']||(x.r?'':'Ticket not in Tracker'),type:'long',width:36},
     module:{label:'Module',get:x=>modulesOf(x.r,x.e.actor)||'Not specified'},
     project:{label:'Project',get:x=>x.r?.Project||'Not specified'},
     status:{label:'Current status',get:x=>x.r?.Status||'Not recorded'},
+    pending:{label:'Pending with',get:x=>x.r?.['Pending With']||'Not specified'},
+    pending_side:{label:'Pending side',get:x=>x.r?.pending_side||'Not specified'},
     type:{label:'Type',get:x=>x.r?.Type||'Not recorded'},
-    requested:{label:'Requested by',get:x=>x.r?.['Requested by']||'Not recorded'},
-    pending_side:{label:'Pending side',get:x=>x.r?.pending_side||'Not specified'}
+    requested:{label:'Requested by',get:x=>x.r?.['Requested by']||'Not recorded'}
   };
-  const MEASURES={hours:'Hours',entries:'Entries',tickets:'Tickets worked',days:'Days worked',avg_day:'Avg hours per day worked',consultants:'Consultants'};
+  const MEASURES={hours:'Hours',entries:'Entries',tickets:'Tickets worked',days:'Days worked',avg_day:'Avg hours per day worked',consultants:'Consultants',first:'First day in period',last:'Last day in period',notes:'Daily notes'};
   const TS_ROWS={consultant:'Consultant',consultant_ticket:'Consultant + ticket',ticket:'Ticket',module:'Module',consultant_module:'Consultant + module',project:'Project'};
 
   // ---- scope -----------------------------------------------------------------
+  const lastDay=m=>{const [y,n]=m.split('-').map(Number);return m+'-'+String(new Date(Date.UTC(y,n,0)).getUTCDate()).padStart(2,'0')};
   function bounds(o,today){
+    today=today||isoOf(new Date());
     if(o.period==='all')return ['',''];
     if(o.period==='range')return [o.from||'',o.to||''];
-    const m=o.month||today.slice(0,7),[y,n]=m.split('-').map(Number);
-    return [m+'-01',m+'-'+String(new Date(Date.UTC(y,n,0)).getUTCDate()).padStart(2,'0')];
+    if(o.period==='months'){const f=o.fromMonth||today.slice(0,7),t=o.toMonth||f;return [f+'-01',lastDay(t)]}
+    const m=o.month||today.slice(0,7);
+    return [m+'-01',lastDay(m)];
   }
   const inRange=(d,b)=>!!d&&(!b[0]||d>=b[0])&&(!b[1]||d<=b[1]);
+  // Events sorted by date, built once per loaded history (the app replaces data.events on
+  // every change), so a month report touches only that month's entries.
+  let idxSrc=null,idxList=[];
+  function byDate(events){
+    if(idxSrc!==events){idxSrc=events;idxList=events.filter(e=>e.activity_date);idxList.sort((a,c)=>a.activity_date<c.activity_date?-1:a.activity_date>c.activity_date?1:0)}
+    return idxList;
+  }
+  const firstAt=(list,d,after)=>{let lo=0,hi=list.length;while(lo<hi){const m=(lo+hi)>>1,v=list[m].activity_date;if(after?v<=d:v<d)lo=m+1;else hi=m}return lo};
+  let searchCache=new WeakMap();
+  const tktText=r=>{let t=searchCache.get(r);if(t===undefined){t=norm([r['Entry ID'],r['Ticket Number'],r['Ticket Description'],r['Brief Description']].join(' '));searchCache.set(r,t)}return t};
   function scope(data,o,rowById){
     const b=bounds(o,data.today),person=norm(o.consultant),q=norm(o.search);
     const ticketOk=r=>(!o.module||(r&&TrackerStore.modulesFor(r,'').some(m=>norm(m)===norm(o.module))))&&
       (!o.project||norm(r?.Project)===norm(o.project))&&(!o.status||norm(r?.Status)===norm(o.status))&&
-      (!q||(r&&norm([r['Entry ID'],r['Ticket Number'],r['Ticket Description'],r['Brief Description']].join(' ')).includes(q)));
-    const acts=[];
-    for(const e of data.events){
-      if(!inRange(e.activity_date,b)||(person&&norm(e.actor)!==person))continue;
+      (!q||(r&&tktText(r).includes(q)));
+    const acts=[],list=byDate(data.events),end=b[1]?firstAt(list,b[1],true):list.length;
+    for(let i=b[0]?firstAt(list,b[0],false):0;i<end;i++){
+      const e=list[i];
+      if(person&&norm(e.actor)!==person)continue;
       const r=rowById(e.entry_id)||null;
       if(!ticketOk(r))continue;
       if(o.onlyHours&&!(e.hours>0))continue;
@@ -193,7 +237,11 @@ const TrackerReports=(()=>{
     return {b,acts,ticketOk,person};
   }
   const hoursOf=a=>a.e.hours>0?a.e.hours:0;
-  function periodText(o,b){return o.period==='all'?'All time':(b[0]||'start')+' to '+(b[1]||'today')}
+  function periodText(o,b){
+    if(o.period==='all')return 'All time';
+    const m=o.period==='month'?monthLabel(b[0].slice(0,7)):o.period==='months'?monthLabel(b[0].slice(0,7))+' to '+monthLabel(b[1].slice(0,7)):'';
+    return (m?m+' (':'')+(b[0]||'start')+' to '+(b[1]||'today')+(m?')':'');
+  }
 
   // ---- builders ----------------------------------------------------------------
   function detail(o,sc){
@@ -201,7 +249,7 @@ const TrackerReports=(()=>{
     const order=(o.columns?.length?o.columns:ACT_DEFAULT);cols.sort((a,c)=>order.indexOf(a.key)-order.indexOf(c.key));
     const rows=sc.acts.map(x=>cols.map(c=>c.get(x)));
     const hi=cols.findIndex(c=>c.key==='hours'),bold=new Set();
-    if(hi>=0&&rows.length){const t=cols.map(()=> '');t[0]='Total';t[hi]=round(sc.acts.reduce((n,a)=>n+hoursOf(a),0));rows.push(t);bold.add(rows.length-1)}
+    if(hi>=0&&rows.length){const t=cols.map(()=> '');if(hi>0)t[0]='Total';t[hi]=round(sc.acts.reduce((n,a)=>n+hoursOf(a),0));rows.push(t);bold.add(rows.length-1)}
     return {name:'Daily activity',columns:cols.map(({label,type,width})=>({label,type,width})),rows,boldRows:bold};
   }
   function buckets(o,b,acts){
@@ -243,40 +291,68 @@ const TrackerReports=(()=>{
     if(rows.length){const tot=keys.map((_,i)=>round(list.reduce((n,g)=>n+g.cells[i],0)));rows.push(['Total',...lead.slice(1).map(()=>''),...tot.map(v=>v||''),round(tot.reduce((n,v)=>n+v,0))]);bold.add(rows.length-1)}
     return {name:'Timesheet',columns:[...lead,...head,{label:'Total hours',type:'hours',width:10}],rows,boldRows:bold,freezeCols:lead.length,note};
   }
-  function aggregate(acts,keyFns){
+  const dm=iso=>ISO.test(iso)?iso.slice(8,10)+'-'+MONTHS[+iso.slice(5,7)-1]:iso;
+  function aggregate(acts,keyFns,withNotes=false,named=false){
     const map=new Map();
     for(const a of acts){
       const parts=keyFns.map(g=>g.get(a));let id='';for(const v of parts)id+=(typeof v==='string'?v.toLowerCase():String(v))+'\u0001';
-      if(!map.has(id))map.set(id,{parts,extra:keyFns.map(g=>g.extra?g.extra(a):null),hours:0,entries:0,tickets:new Set(),days:new Set(),people:new Set()});
-      const m=map.get(id),h=hoursOf(a);
+      let m=map.get(id);
+      if(!m)map.set(id,m={parts,hours:0,entries:0,tickets:new Set(),days:new Set(),people:new Set(),first:'',last:'',notes:withNotes?[]:null});
+      const h=hoursOf(a),d=a.e.activity_date;
       m.hours+=h;m.entries++;m.tickets.add(a.e.entry_id);if(h)m.days.add(a.d);m.people.add(a.n);
+      if(d&&(!m.first||d<m.first))m.first=d;if(d&&d>m.last)m.last=d;
+      if(withNotes){const n=text(a.e.note);if(n)m.notes.push(dm(d)+(named?'':' · '+a.e.actor)+(h?' ('+round(h)+' h)':'')+': '+n)}
     }
     return [...map.values()];
   }
   function summary(o,sc){
-    const keys=(o.groups||['consultant']).filter((g,i,a)=>GROUPS[g]&&a.indexOf(g)===i).slice(0,3);
+    const keys=(o.groups||['consultant']).filter((g,i,a)=>GROUPS[g]&&a.indexOf(g)===i);
     const fns=keys.map(k=>GROUPS[k]);if(!fns.length)fns.push(GROUPS.consultant),keys.push('consultant');
     const ms=(o.measures?.length?o.measures:['hours','entries','tickets']).filter(m=>MEASURES[m]);
-    const cols=[];keys.forEach((k,i)=>{cols.push({label:GROUPS[k].label,type:GROUPS[k].type==='date'?'date':'text',width:k==='ticket'?16:16});if(k==='ticket')cols.push({label:'Ticket description',type:'text',width:36})});
-    ms.forEach(m=>cols.push({label:MEASURES[m],type:m==='hours'||m==='avg_day'?'hours':'number',width:12}));
-    const val=(g,m)=>m==='hours'?round(g.hours):m==='entries'?g.entries:m==='tickets'?g.tickets.size:m==='days'?g.days.size:m==='consultants'?g.people.size:g.days.size?round(g.hours/g.days.size):'';
-    const groups=aggregate(sc.acts,fns).sort((a,c)=>{for(let i=0;i<keys.length;i++){const x=norm(a.parts[i]),y=norm(c.parts[i]);if(x!==y)return x.localeCompare(y)}return 0});
+    const cols=keys.map(k=>({label:GROUPS[k].label,type:GROUPS[k].type==='date'?'date':GROUPS[k].type==='long'?'long':'text',width:GROUPS[k].width||16}));
+    ms.forEach(m=>cols.push({label:MEASURES[m],type:m==='hours'||m==='avg_day'?'hours':m==='first'||m==='last'?'date':m==='notes'?'long':'number',width:m==='notes'?55:12}));
+    const val=(g,m,tot=false)=>m==='hours'?round(g.hours):m==='entries'?g.entries:m==='tickets'?g.tickets.size:m==='days'?g.days.size:m==='consultants'?g.people.size:m==='avg_day'?(g.days.size?round(g.hours/g.days.size):''):tot?'':m==='first'?g.first:m==='last'?g.last:(()=>{const s=(g.notes||[]).join('\n');return s.length>32000?s.slice(0,32000)+'…':s})();
+    const groups=aggregate(sc.acts,fns,ms.includes('notes'),keys.includes('consultant')||!!sc.person).sort((a,c)=>{for(let i=0;i<keys.length;i++){const x=norm(a.parts[i]),y=norm(c.parts[i]);if(x!==y)return x.localeCompare(y,undefined,{numeric:true})}return 0});
     const fmtPart=(k,v)=>GROUPS[k].type==='month'&&/^\d{4}-\d{2}$/.test(v)?monthLabel(v):v;
-    const rows=groups.map(g=>{const r=[];keys.forEach((k,i)=>{r.push(fmtPart(k,g.parts[i]));if(k==='ticket')r.push(g.extra[i]||'')});ms.forEach(m=>r.push(val(g,m)));return r});
+    const rows=groups.map(g=>[...keys.map((k,i)=>fmtPart(k,g.parts[i])),...ms.map(m=>val(g,m,false))]);
     const bold=new Set();
-    if(rows.length){const all=aggregate(sc.acts,[{get:()=>'all'}])[0],r=cols.map(()=>'');r[0]='Total';ms.forEach((m,i)=>r[cols.length-ms.length+i]=val(all,m));rows.push(r);bold.add(rows.length-1)}
+    if(rows.length){const all=aggregate(sc.acts,[{get:()=>'all'}])[0],r=cols.map(()=>'');r[0]='Total';ms.forEach((m,i)=>r[cols.length-ms.length+i]=val(all,m,true));rows.push(r);bold.add(rows.length-1)}
     return {name:'Summary',columns:cols,rows,boldRows:bold};
   }
-  function tickets(o,sc,data){
-    const b=sc.b,person=sc.person,per=new Map();
+  function effort(o,sc){
+    const order=o.effortColumns?.length?o.effortColumns:EFF_DEFAULT,split=order.includes('consultant'),named=split||!!sc.person;
+    const cols=EFF.filter(c=>order.includes(c.key)).sort((a,c)=>order.indexOf(a.key)-order.indexOf(c.key));
+    const map=new Map();
     for(const a of sc.acts){
-      const id=a.e.entry_id;if(!per.has(id))per.set(id,{hours:0,entries:0,people:new Map(),first:'',last:''});
-      const t=per.get(id),h=hoursOf(a);t.hours+=h;t.entries++;
-      const k=norm(a.e.actor),p=t.people.get(k)||{name:a.e.actor,hours:0};p.hours+=h;t.people.set(k,p);
-      if(!t.first||a.e.activity_date<t.first)t.first=a.e.activity_date;if(a.e.activity_date>t.last)t.last=a.e.activity_date;
+      const id=split?a.n+'\u0001'+a.e.entry_id:a.e.entry_id;
+      let g=map.get(id);
+      if(!g)map.set(id,g={id:a.e.entry_id,r:a.r,who:a.e.actor,person:named?a.e.actor:'',hours:0,entries:0,days:new Set(),first:'',last:'',notes:[]});
+      const h=hoursOf(a),d=a.e.activity_date;g.hours+=h;g.entries++;if(h)g.days.add(d);
+      if(!g.first||d<g.first)g.first=d;if(d>g.last)g.last=d;
+      const n=text(a.e.note);if(n)g.notes.push(dm(d)+(named?'':' · '+a.e.actor)+(h?' ('+round(h)+' h)':'')+': '+n);
     }
-    const scopeMode=o.ticketScope||'worked',allTime=TrackerStore.effortReport(data.events).tickets;
-    const list=data.rows.filter(r=>{
+    const list=[...map.values()].filter(g=>g.hours>0||g.notes.length);
+    const tn=g=>String(g.r?.['Ticket Number']||g.id);
+    list.sort((a,c)=>(split?norm(a.who).localeCompare(norm(c.who)):0)||tn(a).localeCompare(tn(c),undefined,{numeric:true}));
+    const rows=list.map(g=>cols.map(c=>c.get(g)??''));
+    const bold=new Set();
+    if(rows.length){const r=cols.map(()=>'');if(!['hours','entries'].includes(cols[0]?.key))r[0]='Total ('+list.length+(split?' lines':' tickets')+')';cols.forEach((c,i)=>{if(c.key==='hours')r[i]=round(list.reduce((n,g)=>n+g.hours,0));if(c.key==='entries')r[i]=list.reduce((n,g)=>n+g.entries,0)});rows.push(r);bold.add(rows.length-1)}
+    return {name:'Ticket effort',columns:cols.map(({label,type,width})=>({label,type,width})),rows,boldRows:bold};
+  }
+  let allSrc=null,allTickets=null;
+  const allTime=events=>{if(allSrc!==events){allSrc=events;allTickets=TrackerStore.effortReport(events).tickets}return allTickets};
+  function tickets(o,sc,data){
+    const b=sc.b,person=sc.person,per=new Map(),order=o.ticketColumns?.length?o.ticketColumns:TKT_DEFAULT,wantNotes=order.includes('notes');
+    for(const a of sc.acts){
+      const id=a.e.entry_id;if(!per.has(id))per.set(id,{r:a.r,hours:0,entries:0,days:new Set(),notes:[],people:new Map(),first:'',last:''});
+      const t=per.get(id),h=hoursOf(a),d=a.e.activity_date;t.hours+=h;t.entries++;if(h)t.days.add(d);
+      const k=norm(a.e.actor),p=t.people.get(k)||{name:a.e.actor,hours:0};p.hours+=h;t.people.set(k,p);
+      if(!t.first||d<t.first)t.first=d;if(d>t.last)t.last=d;
+      if(wantNotes){const n=text(a.e.note);if(n)t.notes.push(dm(d)+(person?'':' · '+a.e.actor)+(h?' ('+round(h)+' h)':'')+': '+n)}
+    }
+    const scopeMode=o.ticketScope||'worked',all=order.includes('all_hours')?allTime(data.events):null;
+    // "Worked" needs only the tickets found in the period, not a pass over every Tracker row.
+    const list=scopeMode==='worked'?[...per.values()].map(t=>t.r).filter(Boolean).sort((a,c)=>(a.sheet_row??1e9)-(c.sheet_row??1e9)||String(a['Entry ID']).localeCompare(String(c['Entry ID']))):data.rows.filter(r=>{
       if(!sc.ticketOk(r))return false;
       if(person&&!per.has(r['Entry ID'])&&!TrackerStore.assigned(r,o.consultant))return false;
       if(scopeMode==='worked')return per.has(r['Entry ID']);
@@ -285,12 +361,11 @@ const TrackerReports=(()=>{
       if(scopeMode==='open')return r.state==='Open';
       return true;
     });
-    const order=o.ticketColumns?.length?o.ticketColumns:TKT_DEFAULT;
     const cols=TKT.filter(c=>order.includes(c.key)).sort((a,c)=>order.indexOf(a.key)-order.indexOf(c.key));
-    const empty={hours:0,entries:0,people:new Map(),first:'',last:''};
+    const empty={hours:0,entries:0,days:new Set(),notes:[],people:new Map(),first:'',last:''};
     let people=[];
     if(o.byConsultant){const s=new Map();for(const t of per.values())for(const [k,p] of t.people)if(p.hours&&!s.has(k))s.set(k,p.name);people=[...s].sort((a,c)=>a[1].localeCompare(c[1]))}
-    const rows=list.map(r=>{const t=per.get(r['Entry ID'])||empty,x={r,t,all:allTime.get(r['Entry ID'])};return [...cols.map(c=>c.get(x)??''),...people.map(([k])=>t.people.get(k)?.hours?round(t.people.get(k).hours):'')]});
+    const rows=list.map(r=>{const t=per.get(r['Entry ID'])||empty,x={r,t,all:all?.get(r['Entry ID'])};return [...cols.map(c=>c.get(x)??''),...people.map(([k])=>t.people.get(k)?.hours?round(t.people.get(k).hours):'')]});
     const columns=[...cols.map(({label,type,width})=>({label,type,width})),...people.map(([,n])=>({label:n+' (h)',type:'hours',width:12}))];
     const bold=new Set();
     if(rows.length){const r=columns.map(()=>'');r[0]='Total ('+list.length+' tickets)';columns.forEach((c,i)=>{if(i&&c.type==='hours')r[i]=round(rows.reduce((n,x)=>n+(Number(x[i])||0),0));if(i&&cols[i]?.key==='entries')r[i]=rows.reduce((n,x)=>n+(Number(x[i])||0),0)});rows.push(r);bold.add(rows.length-1)}
@@ -305,12 +380,12 @@ const TrackerReports=(()=>{
   }
   function build(data,o,rowById,{actor='',preview=false}={}){
     const sc=scope(data,o,rowById);
-    const main=o.type==='timesheet'?timesheet(o,sc):o.type==='summary'?summary(o,sc):o.type==='tickets'?tickets(o,sc,data):detail(o,sc);
+    const main=o.type==='effort'?effort(o,sc):o.type==='timesheet'?timesheet(o,sc):o.type==='summary'?summary(o,sc):o.type==='tickets'?tickets(o,sc,data):detail(o,sc);
     const sheets=[main];
     if(o.includeSummary&&!preview)sheets.push(...extraSheets(sc));
     const hours=round(sc.acts.reduce((n,a)=>n+hoursOf(a),0));
     const info={name:'Report info',columns:[{label:'Item',type:'text',width:24},{label:'Value',type:'text',width:60}],noFilter:true,rows:[
-      ['Report',REPORTS[o.type]?.label||'Daily activity detail'],['Period',periodText(o,sc.b)],['Consultant',o.consultant||'All consultants'],
+      ['Report',o.label||REPORTS[o.type]?.label||'Daily activity detail'],['Period',periodText(o,sc.b)],['Consultant',o.consultant||'All consultants'],
       ['Module',o.module||'All'],['Project',o.project||'All'],['Status (current)',o.status||'All'],['Ticket search',o.search||'—'],
       ['Activity entries in scope',String(sc.acts.length)],['Hours in scope',String(hours)],
       ['Generated',new Date().toLocaleString()],['Generated by',actor||'—'],
@@ -319,148 +394,236 @@ const TrackerReports=(()=>{
     return {sheets,main,acts:sc.acts.length,hours,note:main.note||'',sheetCount:2+(o.includeSummary?3:0)};
   }
   const REPORTS={
-    detail:{label:'Daily activity detail (one row per entry)'},
+    effort:{label:'Ticket effort summary – one line per ticket, hours in period'},
+    summary:{label:'Dynamic summary – choose any group fields & totals'},
     timesheet:{label:'Timesheet – hours by day / week / month'},
-    summary:{label:'Summary – grouped totals'},
+    detail:{label:'Daily activity detail (one row per entry)'},
     tickets:{label:'Ticket register with effort'}
   };
-  const PRESETS=[
-    ['mine_month','My month · day by day',a=>({type:'timesheet',who:'me',period:'month',rowsBy:'consultant_ticket',columnsBy:'day',includeSummary:false})],
-    ['mine_detail','My daily entries',a=>({type:'detail',who:'me',period:'month',columns:ACT_DEFAULT.filter(k=>k!=='consultant')})],
-    ['team_people','Team · hours by consultant per day',a=>({type:'timesheet',who:'all',period:'month',rowsBy:'consultant',columnsBy:'day',includeSummary:true})],
-    ['team_module','Team · by module & consultant',a=>({type:'summary',who:'all',period:'month',groups:['module','consultant'],measures:['hours','entries','tickets','days']})],
-    ['team_tickets','Team · tickets worked with hours',a=>({type:'tickets',who:'all',period:'month',ticketScope:'worked',byConsultant:true})]
+  // Standard (fixed) reports: pick one, choose whose work and the period, download.
+  // Column layout is fixed so everyone submits the same format.
+  const STANDARD=[
+    {key:'ticket_effort',label:'Ticket effort summary',short:'One line per ticket \u00b7 hours in the period \u00b7 daily notes',
+      desc:'One line per ticket worked in the period: Entry ID, Ticket number, Ticket description, Module, Project, Current status, Days worked, Effort hours and the Daily notes (date, hours, note). Only hours logged inside the selected period count, so a ticket created or worked last month shows only this month\u2019s hours when you pick this month. With \u201cAll consultants\u201d there is one line per consultant and ticket. Use this to submit your monthly effort to the reporting manager.',
+      o:who=>({type:'effort',effortColumns:who==='all'?['consultant',...EFF_DEFAULT]:EFF_DEFAULT})},
+    {key:'timesheet',label:'Timesheet \u00b7 ticket by day',short:'Tickets as rows \u00b7 one column per day \u00b7 totals',
+      desc:'One line per ticket (and consultant) with a column for each day of the period and a total column and row. Periods longer than 93 days switch to week columns.',
+      o:()=>({type:'timesheet',rowsBy:'consultant_ticket',columnsBy:'day'})},
+    {key:'daily',label:'Daily entries',short:'Every entry \u00b7 date, ticket, hours, note',
+      desc:'Every daily entry in the period, in date order: Date, Ticket number, Ticket description, Module, Project, Status at entry, Hours and Daily note, with a total.',
+      o:who=>({type:'detail',columns:who==='all'?ACT_DEFAULT:ACT_DEFAULT.filter(k=>k!=='consultant')})},
+    {key:'team_people',label:'Team \u00b7 hours by consultant',short:'Consultants as rows \u00b7 one column per day',team:true,
+      desc:'One line per consultant with a column for each day and a total, plus extra sheets: totals by consultant (hours, entries, tickets, days, average per day), by module and by day.',
+      o:()=>({type:'timesheet',rowsBy:'consultant',columnsBy:'day',includeSummary:true})},
+    {key:'team_module',label:'Team \u00b7 effort by module',short:'Module and consultant totals',team:true,
+      desc:'Hours, entries, tickets worked and days worked for each module and consultant in the period.',
+      o:()=>({type:'summary',groups:['module','consultant'],measures:['hours','entries','tickets','days']})},
+    {key:'team_tickets',label:'Team \u00b7 tickets with hours per consultant',short:'Ticket register \u00b7 one hours column per consultant',team:true,
+      desc:'Every ticket worked in the period with its modules, assigned consultants, project, status, pending with, created and resolved dates, hours and entries in the period, and one hours column per consultant.',
+      o:()=>({type:'tickets',ticketScope:'worked',byConsultant:true})}
   ];
 
   // ---- UI ----------------------------------------------------------------------
   let api=null,mounted=false,timer=null;
   const $=id=>document.getElementById(id);
-  const STORE='trackerReportPrefs';
-  const DEFAULTS={type:'timesheet',who:'me',consultant:'',period:'month',month:'',from:'',to:'',module:'',project:'',status:'',search:'',columns:ACT_DEFAULT,ticketColumns:TKT_DEFAULT,groups:['consultant','month'],measures:['hours','entries','tickets','days'],rowsBy:'consultant_ticket',columnsBy:'day',ticketScope:'worked',byConsultant:true,includeSummary:false,onlyHours:false};
-  let o=null;
-  function load(){try{return {...DEFAULTS,...JSON.parse(localStorage.getItem(STORE)||'{}')}}catch{return {...DEFAULTS}}}
+  const STORE='trackerReportPrefs',STD_STORE='trackerReportStandard',MODE_STORE='trackerReportMode';
+  const NEUTRAL={module:'',project:'',status:'',search:'',columns:ACT_DEFAULT,ticketColumns:TKT_DEFAULT,effortColumns:EFF_DEFAULT,groups:['consultant'],measures:['hours','entries','tickets'],rowsBy:'consultant_ticket',columnsBy:'day',ticketScope:'worked',byConsultant:false,includeSummary:false,onlyHours:false};
+  const DEFAULTS={...NEUTRAL,type:'effort',who:'me',consultant:'',period:'month',month:'',fromMonth:'',toMonth:'',from:'',to:'',groups:['consultant','month'],measures:['hours','entries','tickets','days'],byConsultant:true};
+  const STD_DEFAULTS={report:'ticket_effort',who:'me',consultant:'',period:'month',month:'',fromMonth:'',toMonth:'',from:'',to:''};
+  const CATALOG={columns:[ACT,ACT_DEFAULT],ticketColumns:[TKT,TKT_DEFAULT],effortColumns:[EFF,EFF_DEFAULT]};
+  let o=null,s=null,mode='standard';
+  const loadJson=(k,def)=>{try{return {...def,...JSON.parse(localStorage.getItem(k)||'{}')}}catch{return {...def}}};
+  const saveStd=()=>{try{localStorage.setItem(STD_STORE,JSON.stringify(s))}catch{}};
+  const prevMonth=m=>{let [y,n]=m.split('-').map(Number);if(!--n){n=12;y--}return y+'-'+String(n).padStart(2,'0')};
+  // Blank period fields mean \u201cthis month\u201d etc., resolved the same way for display and for the report.
+  function periodOf(st,today){const m=today.slice(0,7);return {period:st.period||'month',month:st.month||m,fromMonth:st.fromMonth||prevMonth(m),toMonth:st.toMonth||m,from:st.from||m+'-01',to:st.to||today}}
+  const stdDef=()=>STANDARD.find(r=>r.key===s.report)||STANDARD[0];
+  const whoFields=p=>`<div class="field" id="${p}WhoField"><label for="${p}Who">Whose work</label><select id="${p}Who"><option value="me">Only me</option><option value="all">All consultants (team)</option><option value="one">Choose consultant\u2026</option></select></div><div class="field" id="${p}PersonField"><label for="${p}Person">Consultant</label><select id="${p}Person"></select></div>`;
+  const periodFields=p=>`<div class="field"><label for="${p}Period">Period</label><select id="${p}Period"><option value="month">One month</option><option value="months">From month \u2013 to month</option><option value="range">Date range</option><option value="all">All time</option></select></div>
+      <div class="field" id="${p}MonthField"><label for="${p}Month">Month</label><input type="month" id="${p}Month"></div>
+      <div class="field" id="${p}FromMonthField"><label for="${p}FromMonth">From month</label><input type="month" id="${p}FromMonth"></div>
+      <div class="field" id="${p}ToMonthField"><label for="${p}ToMonth">To month</label><input type="month" id="${p}ToMonth"></div>
+      <div class="field" id="${p}FromField"><label for="${p}From">From</label><input type="date" id="${p}From"></div>
+      <div class="field" id="${p}ToField"><label for="${p}To">To</label><input type="date" id="${p}To"></div>`;
   function mount(config){
-    api=config;o=load();
+    api=config;o=load();s=loadJson(STD_STORE,STD_DEFAULTS);
+    try{mode=localStorage.getItem(MODE_STORE)==='custom'?'custom':'standard'}catch{}
     const sec=$('reports');if(!sec)return;
     sec.innerHTML=`<style>
-      #reports .rp-presets{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 14px}#reports .rp-presets button{padding:6px 11px;font-size:12.5px}
+      #reports .rp-mode{display:inline-flex;border:1px solid #c9d6e6;border-radius:10px;overflow:hidden;margin:4px 0 14px;background:#fff}
+      #reports .rp-mode button{border:0;border-radius:0;background:#fff;color:#17365d;padding:8px 16px;font-weight:600;box-shadow:none}
+      #reports .rp-mode button.on{background:#17365d;color:#fff}
+      #reports .rp-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:8px;margin-bottom:10px}
+      #reports .rp-card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;background:#fff;color:inherit;border:1px solid #d6e0ec;border-radius:10px;padding:10px 12px;font-weight:400;box-shadow:none;cursor:pointer}
+      #reports .rp-card b{font-size:13px;color:#17365d}#reports .rp-card span{font-size:12px;color:#5b6b7f}
+      #reports .rp-card.on{border-color:#2f6fc0;background:#eef4fd;box-shadow:inset 0 0 0 1px #2f6fc0}
+      #reports .rp-desc{font-size:12.5px;line-height:1.45;margin:0 0 12px;padding:8px 10px;background:#f6f9fd;border-radius:8px;border:1px solid var(--line)}
       #reports .rp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px}
       #reports .rp-opts{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fafcff}
       #reports .rp-checks{display:flex;flex-wrap:wrap;gap:6px}#reports .rp-checks label{display:inline-flex;align-items:center;gap:5px;border:1px solid #d6e0ec;border-radius:999px;padding:4px 10px;font-size:12.5px;background:#fff;cursor:pointer;font-weight:500}
       #reports .rp-checks input{margin:0}#reports .rp-checks label.on{background:#e8f0fc;border-color:#9cb9e3}
+      #reports .rp-ord{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#17365d;color:#fff;font-size:11px;font-weight:700}
       #reports .rp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 8px}#reports .rp-bar .muted{margin-right:auto}
       #reports .rp-preview{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px}#reports .rp-preview table{font-size:12.5px}
-      #reports .rp-preview td,#reports .rp-preview th{white-space:nowrap;padding:6px 8px}#reports .rp-preview tr.tot td{font-weight:700;background:#eef3fa}
+      #reports .rp-preview td,#reports .rp-preview th{white-space:nowrap;padding:6px 8px}#reports .rp-preview td.long{white-space:pre-line;min-width:220px;max-width:420px}#reports .rp-preview tr.tot td{font-weight:700;background:#eef3fa}
       #reports h4{margin:0 0 8px;font-size:13px}</style>
-    <div class="panel"><div class="heading"><div><h2>Reports &amp; Excel export</h2><p class="muted">Pick a ready report or build your own, preview it, then download it as an Excel file. Reads the loaded tracker; nothing is written to the shared workbook.</p></div></div>
-    <div class="rp-presets" id="rpPresets">${PRESETS.map(([k,l])=>`<button type="button" class="secondary" data-preset="${k}">${html(l)}</button>`).join('')}</div>
-    <div class="rp-grid">
-      <div class="field"><label for="rpType">Report</label><select id="rpType">${Object.entries(REPORTS).map(([k,v])=>`<option value="${k}">${html(v.label)}</option>`).join('')}</select></div>
-      <div class="field"><label for="rpWho">Whose work</label><select id="rpWho"><option value="me">Only me</option><option value="all">All consultants (team)</option><option value="one">Choose consultant…</option></select></div>
-      <div class="field" id="rpPersonField"><label for="rpPerson">Consultant</label><select id="rpPerson"></select></div>
-      <div class="field"><label for="rpPeriod">Period</label><select id="rpPeriod"><option value="month">Month</option><option value="range">Date range</option><option value="all">All time</option></select></div>
-      <div class="field" id="rpMonthField"><label for="rpMonth">Month</label><input type="month" id="rpMonth"></div>
-      <div class="field" id="rpFromField"><label for="rpFrom">From</label><input type="date" id="rpFrom"></div>
-      <div class="field" id="rpToField"><label for="rpTo">To</label><input type="date" id="rpTo"></div>
-      <div class="field"><label for="rpModule">Module</label><select id="rpModule"></select></div>
-      <div class="field"><label for="rpProject">Project</label><select id="rpProject"></select></div>
-      <div class="field"><label for="rpStatus">Current status</label><select id="rpStatus"></select></div>
-      <div class="field"><label for="rpSearch">Ticket search</label><input id="rpSearch" placeholder="Number or description"></div>
+    <div class="panel"><div class="heading"><div><h2>Reports &amp; Excel export</h2><p class="muted">Fixed reports use a ready-made layout: pick one, choose whose work and the period, and download. Dynamic report builder is a separate workspace where you pick any fields, grouping, period and filters yourself. Reads the loaded tracker; nothing is written to the shared workbook.</p></div></div>
+    <div class="rp-mode" role="tablist"><button type="button" role="tab" data-mode="standard">Fixed reports</button><button type="button" role="tab" data-mode="custom">Dynamic report builder</button></div>
+    <div id="rpStd">
+      <div class="rp-cards" id="rpCards">${STANDARD.map(r=>`<button type="button" class="rp-card" data-std="${r.key}"><b>${html(r.label)}</b><span>${html(r.short)}</span></button>`).join('')}</div>
+      <p class="rp-desc" id="rpStdDesc"></p>
+      <div class="rp-grid">${whoFields('rpS')}${periodFields('rpS')}</div>
+      <div class="rp-bar"><button type="button" class="secondary" id="rpCustomise" style="padding:4px 10px;font-size:12.5px">Open in Dynamic report builder \u2192</button></div>
     </div>
-    <div class="rp-opts" id="rpOpts"></div>
-    <div class="rp-bar"><span class="muted" id="rpCount"></span><label style="display:inline-flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="rpOnlyHours"> Only entries with hours</label><label style="display:inline-flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="rpExtra"> Add summary sheets (by consultant, module, day)</label></div>
-    <div class="rp-bar"><button type="button" id="rpDownload">⬇ Download Excel</button><button type="button" class="secondary" id="rpWorkbook">Open as new Excel workbook</button><button type="button" class="secondary" id="rpSave">Save as my default</button><button type="button" class="secondary" id="rpReset">Reset</button><span id="rpMsg" class="muted" role="status" aria-live="polite"></span></div>
+    <div id="rpCustom">
+      <div class="rp-grid">
+        <div class="field"><label for="rpType">Report</label><select id="rpType">${Object.entries(REPORTS).map(([k,v])=>`<option value="${k}">${html(v.label)}</option>`).join('')}</select></div>
+        ${whoFields('rp')}${periodFields('rp')}
+        <div class="field"><label for="rpModule">Module</label><select id="rpModule"></select></div>
+        <div class="field"><label for="rpProject">Project</label><select id="rpProject"></select></div>
+        <div class="field"><label for="rpStatus">Current status</label><select id="rpStatus"></select></div>
+        <div class="field"><label for="rpSearch">Ticket search</label><input id="rpSearch" placeholder="Number or description"></div>
+      </div>
+      <div class="rp-opts" id="rpOpts"></div>
+      <div class="rp-bar"><label style="display:inline-flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="rpOnlyHours"> Only entries with hours</label><label style="display:inline-flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="rpExtra"> Add summary sheets (by consultant, module, day)</label><button type="button" class="secondary" id="rpSave">Save as my default</button><button type="button" class="secondary" id="rpReset">Reset</button></div>
+    </div>
+    <div class="rp-bar"><span class="muted" id="rpCount"></span><button type="button" id="rpDownload">\u2b07 Download Excel</button><button type="button" class="secondary" id="rpWorkbook">Open as new Excel workbook</button><span id="rpMsg" class="muted" role="status" aria-live="polite"></span></div>
     <h4>Preview <span class="muted" id="rpPreviewNote" style="font-weight:400"></span></h4><div class="rp-preview" id="rpPreview"></div></div>`;
     sec.addEventListener('change',onChange);sec.addEventListener('input',e=>{if(e.target.matches('#rpSearch'))onChange(e)});
-    $('rpPresets').onclick=e=>{const b=e.target.closest('[data-preset]');if(!b)return;const p=PRESETS.find(x=>x[0]===b.dataset.preset);o={...o,...{columns:ACT_DEFAULT,ticketColumns:TKT_DEFAULT,consultant:'',module:'',project:'',status:'',search:'',includeSummary:false},...p[2]()};apply();msg('Preset applied: '+p[1]+'. Adjust anything, then download.')};
+    sec.querySelector('.rp-mode').onclick=e=>{const b=e.target.closest('[data-mode]');if(!b||b.dataset.mode===mode)return;mode=b.dataset.mode;try{localStorage.setItem(MODE_STORE,mode)}catch{}msg('');apply()};
+    $('rpCards').onclick=e=>{const b=e.target.closest('[data-std]');if(!b)return;s.report=b.dataset.std;saveStd();msg('');apply()};
+    $('rpCustomise').onclick=()=>{const def=stdDef(),who=def.team?'all':s.who;o={...o,module:'',project:'',status:'',search:'',onlyHours:false,includeSummary:false,...def.o(who),who,consultant:who==='one'?s.consultant:'',period:s.period||'month',month:s.month,fromMonth:s.fromMonth,toMonth:s.toMonth,from:s.from,to:s.to};mode='custom';try{localStorage.setItem(MODE_STORE,mode)}catch{}apply();msg('Copied \u201c'+stdDef().label+'\u201d into the builder. Change columns or filters, then download.')};
     $('rpDownload').onclick=()=>exportNow('download');
     $('rpWorkbook').onclick=()=>exportNow('workbook');
     $('rpSave').onclick=()=>{try{localStorage.setItem(STORE,JSON.stringify(o));msg('Saved. These choices open by default next time.')}catch{msg('Could not save in this browser.')}};
     $('rpReset').onclick=()=>{o={...DEFAULTS};try{localStorage.removeItem(STORE)}catch{}apply()};
+    const actorEl=$('actor');if(actorEl){const onActor=()=>{if(!sec.classList.contains('hidden'))schedule()};actorEl.addEventListener('input',onActor);actorEl.addEventListener('change',onActor);actorEl.addEventListener('tracker-choice',onActor)}
     mounted=true;
   }
+  function load(){const x=loadJson(STORE,DEFAULTS);if(!REPORTS[x.type])x.type=DEFAULTS.type;return x}
   function msg(t,err=false){const el=$('rpMsg');if(el){el.textContent=t||'';el.style.color=err?'#a33b1f':''}}
   const sel=(id,values,cur,ph)=>{const el=$(id);el.innerHTML=`<option value="">${html(ph)}</option>`+values.map(v=>`<option${norm(v)===norm(cur)?' selected':''} value="${html(v)}">${html(v)}</option>`).join('')};
   function checks(name,list,chosen){return `<div class="rp-checks" data-checks="${name}">${list.map(([k,l])=>`<label class="${chosen.includes(k)?'on':''}"><input type="checkbox" value="${k}" ${chosen.includes(k)?'checked':''}>${html(l)}</label>`).join('')}</div>`}
+  const allDef=k=>`<button type="button" class="secondary" data-all="${k}" style="padding:2px 8px;font-size:12px">All</button> <button type="button" class="secondary" data-def="${k}" style="padding:2px 8px;font-size:12px">Default</button>`;
+  function groupChecks(chosen){return `<div class="rp-checks" data-groups="1">${Object.entries(GROUPS).map(([k,v])=>{const i=chosen.indexOf(k);return `<label class="${i>=0?'on':''}"><input type="checkbox" value="${k}" ${i>=0?'checked':''}>${i>=0?`<b class="rp-ord">${i+1}</b>`:''}${html(v.label)}</label>`}).join('')}</div>`}
   function opts(){
-    const g=i=>`<div class="field"><label for="rpG${i}">${i?'Then by':'Group by'}</label><select id="rpG${i}"><option value="">${i?'(none)':'Consultant'}</option>${Object.entries(GROUPS).map(([k,v])=>`<option value="${k}" ${o.groups[i]===k?'selected':''}>${html(v.label)}</option>`).join('')}</select></div>`;
+    if(o.type==='effort')return `<p class="muted" style="margin:0 0 8px;font-size:12.5px">One line per ticket. Hours, days and notes count only entries inside the period. Tick <b>Consultant</b> for one line per consultant and ticket.</p><h4>Columns ${allDef('effortColumns')}</h4>${checks('effortColumns',EFF.map(c=>[c.key,c.label]),o.effortColumns)}`;
     if(o.type==='timesheet')return `<div class="rp-grid"><div class="field"><label for="rpRows">Rows</label><select id="rpRows">${Object.entries(TS_ROWS).map(([k,v])=>`<option value="${k}" ${o.rowsBy===k?'selected':''}>${v}</option>`).join('')}</select></div><div class="field"><label for="rpCols">Columns</label><select id="rpCols"><option value="day" ${o.columnsBy==='day'?'selected':''}>Each day</option><option value="week" ${o.columnsBy==='week'?'selected':''}>Each week</option><option value="month" ${o.columnsBy==='month'?'selected':''}>Each month</option></select></div></div>`;
-    if(o.type==='summary')return `<div class="rp-grid">${g(0)}${g(1)}${g(2)}</div><h4 style="margin-top:10px">Show</h4>${checks('measures',Object.entries(MEASURES),o.measures)}`;
-    if(o.type==='tickets')return `<div class="rp-grid"><div class="field"><label for="rpScope">Which tickets</label><select id="rpScope"><option value="worked" ${o.ticketScope==='worked'?'selected':''}>Worked on in period</option><option value="created" ${o.ticketScope==='created'?'selected':''}>Created in period</option><option value="resolved" ${o.ticketScope==='resolved'?'selected':''}>Resolved in period</option><option value="open" ${o.ticketScope==='open'?'selected':''}>Currently open</option><option value="all" ${o.ticketScope==='all'?'selected':''}>All tickets</option></select></div><div class="field"><label style="display:flex;gap:6px;align-items:center;margin-top:22px"><input type="checkbox" id="rpByPerson" ${o.byConsultant?'checked':''}> One hours column per consultant</label></div></div><h4 style="margin-top:10px">Columns <button type="button" class="secondary" data-all="ticketColumns" style="padding:2px 8px;font-size:12px">All</button> <button type="button" class="secondary" data-def="ticketColumns" style="padding:2px 8px;font-size:12px">Default</button></h4>${checks('ticketColumns',TKT.map(c=>[c.key,c.label]),o.ticketColumns)}`;
-    return `<h4>Columns <button type="button" class="secondary" data-all="columns" style="padding:2px 8px;font-size:12px">All</button> <button type="button" class="secondary" data-def="columns" style="padding:2px 8px;font-size:12px">Default</button></h4>${checks('columns',ACT.map(c=>[c.key,c.label]),o.columns)}`;
+    if(o.type==='summary')return `<p class="muted" style="margin:0 0 8px;font-size:12.5px">Click any fields to group rows in the exact column order shown (1, 2, 3\u2026), then pick the totals or notes to include.</p><h4>Group rows by <button type="button" class="secondary" data-greset="def" style="padding:2px 8px;font-size:12px">Default</button> <button type="button" class="secondary" data-greset="clear" style="padding:2px 8px;font-size:12px">Clear</button></h4>${groupChecks(o.groups||[])}<h4 style="margin-top:10px">Show values</h4>${checks('measures',Object.entries(MEASURES),o.measures)}`;
+    if(o.type==='tickets')return `<div class="rp-grid"><div class="field"><label for="rpScope">Which tickets</label><select id="rpScope"><option value="worked" ${o.ticketScope==='worked'?'selected':''}>Worked on in period</option><option value="created" ${o.ticketScope==='created'?'selected':''}>Created in period</option><option value="resolved" ${o.ticketScope==='resolved'?'selected':''}>Resolved in period</option><option value="open" ${o.ticketScope==='open'?'selected':''}>Currently open</option><option value="all" ${o.ticketScope==='all'?'selected':''}>All tickets</option></select></div><div class="field"><label style="display:flex;gap:6px;align-items:center;margin-top:22px"><input type="checkbox" id="rpByPerson" ${o.byConsultant?'checked':''}> One hours column per consultant</label></div></div><h4 style="margin-top:10px">Columns ${allDef('ticketColumns')}</h4>${checks('ticketColumns',TKT.map(c=>[c.key,c.label]),o.ticketColumns)}`;
+    return `<h4>Columns ${allDef('columns')}</h4>${checks('columns',ACT.map(c=>[c.key,c.label]),o.columns)}`;
+  }
+  // Dropdown lists change only when the loaded data changes; build them once per load.
+  let lc={rows:null,options:null};
+  function lists(d){
+    if(lc.rows!==d.rows||lc.options!==d.options){
+      const mods=[...new Set([...(d.options?.Module||[]),...d.rows.flatMap(r=>TrackerStore.modulesFor(r,''))].map(text).filter(Boolean))].sort();
+      const statuses=[...new Set([...(d.options?.Status||[]),...d.rows.map(r=>text(r.Status)).filter(Boolean)])];
+      lc={rows:d.rows,options:d.options,mods,statuses,projects:d.options?.Project||[]};
+    }
+    return lc;
+  }
+  function fillPeriod(p,st,today){
+    const v=periodOf(st,today);
+    $(p+'Period').value=v.period;$(p+'Month').value=v.month;$(p+'FromMonth').value=v.fromMonth;$(p+'ToMonth').value=v.toMonth;$(p+'From').value=v.from;$(p+'To').value=v.to;
+    $(p+'MonthField').classList.toggle('hidden',v.period!=='month');
+    $(p+'FromMonthField').classList.toggle('hidden',v.period!=='months');$(p+'ToMonthField').classList.toggle('hidden',v.period!=='months');
+    $(p+'FromField').classList.toggle('hidden',v.period!=='range');$(p+'ToField').classList.toggle('hidden',v.period!=='range');
   }
   function apply(){
     if(!mounted)return;
     const d=api.getData(),today=d.today||api.todayLocal();
-    if(!o.month)o.month=today.slice(0,7);
-    $('rpType').value=o.type;$('rpWho').value=o.who;$('rpPeriod').value=o.period;$('rpMonth').value=o.month;$('rpFrom').value=o.from||today.slice(0,7)+'-01';$('rpTo').value=o.to||today;
-    sel('rpPerson',d.people,o.consultant,'Select consultant');
-    const mods=[...new Set([...(d.options?.Module||[]),...d.rows.flatMap(r=>TrackerStore.modulesFor(r,''))].map(text).filter(Boolean))].sort();
-    sel('rpModule',mods,o.module,'All modules');sel('rpProject',(d.options?.Project||[]),o.project,'All projects');
-    sel('rpStatus',[...new Set([...(d.options?.Status||[]),...d.rows.map(r=>text(r.Status)).filter(Boolean)])],o.status,'All statuses');
-    $('rpSearch').value=o.search||'';$('rpExtra').checked=!!o.includeSummary;$('rpOnlyHours').checked=!!o.onlyHours;
-    $('rpPersonField').classList.toggle('hidden',o.who!=='one');$('rpMonthField').classList.toggle('hidden',o.period!=='month');
-    $('rpFromField').classList.toggle('hidden',o.period!=='range');$('rpToField').classList.toggle('hidden',o.period!=='range');
-    $('rpOpts').innerHTML=opts();
-    $('rpOpts').querySelectorAll('[data-all],[data-def]').forEach(b=>b.onclick=()=>{const k=b.dataset.all||b.dataset.def;o[k]=b.dataset.all?(k==='columns'?ACT:TKT).map(c=>c.key):(k==='columns'?ACT_DEFAULT:TKT_DEFAULT).slice();apply()});
+    document.querySelectorAll('#reports [data-mode]').forEach(b=>{const on=b.dataset.mode===mode;b.classList.toggle('on',on);b.setAttribute('aria-selected',String(on))});
+    $('rpStd').classList.toggle('hidden',mode!=='standard');$('rpCustom').classList.toggle('hidden',mode!=='custom');
+    if(mode==='standard'){
+      const def=stdDef();
+      document.querySelectorAll('#rpCards [data-std]').forEach(b=>b.classList.toggle('on',b.dataset.std===def.key));
+      $('rpStdDesc').innerHTML='<b>Output:</b> '+html(def.desc);
+      $('rpSWho').value=def.team?'all':s.who;$('rpSWho').disabled=!!def.team;
+      sel('rpSPerson',d.people,s.consultant,'Select consultant');
+      $('rpSPersonField').classList.toggle('hidden',!!def.team||s.who!=='one');
+      fillPeriod('rpS',s,today);
+    }else{
+      const L=lists(d);
+      $('rpType').value=o.type;$('rpWho').value=o.who;
+      sel('rpPerson',d.people,o.consultant,'Select consultant');
+      sel('rpModule',L.mods,o.module,'All modules');sel('rpProject',L.projects,o.project,'All projects');sel('rpStatus',L.statuses,o.status,'All statuses');
+      $('rpSearch').value=o.search||'';$('rpExtra').checked=!!o.includeSummary;$('rpOnlyHours').checked=!!o.onlyHours;
+      $('rpPersonField').classList.toggle('hidden',o.who!=='one');
+      fillPeriod('rp',o,today);
+      $('rpOpts').innerHTML=opts();
+      $('rpOpts').querySelectorAll('[data-all],[data-def]').forEach(b=>b.onclick=()=>{const k=b.dataset.all||b.dataset.def,[cat,def]=CATALOG[k];o[k]=b.dataset.all?cat.map(c=>c.key):def.slice();apply()});
+      $('rpOpts').querySelectorAll('[data-greset]').forEach(b=>b.onclick=()=>{o.groups=b.dataset.greset==='def'?['consultant','month']:[];apply()});
+    }
     preview();
   }
   function current(){
-    const d=api.getData(),who=o.who==='me'?text(api.getActor()):o.who==='one'?o.consultant:'';
-    return {...o,consultant:who};
+    const d=api.getData(),today=d.today||api.todayLocal(),me=text(api.getActor());
+    if(mode==='standard'){
+      const def=stdDef(),who=def.team?'all':s.who;
+      return {...NEUTRAL,...def.o(who),who,consultant:who==='me'?me:who==='one'?s.consultant:'',...periodOf(s,today),std:def.key,label:def.label};
+    }
+    return {...o,...periodOf(o,today),consultant:o.who==='me'?me:o.who==='one'?o.consultant:''};
   }
   function onChange(e){
     const t=e.target;
-    if(t.closest('[data-checks]')){const box=t.closest('[data-checks]'),k=box.dataset.checks;const order=(k==='columns'?ACT:k==='ticketColumns'?TKT:Object.keys(MEASURES).map(key=>({key}))).map(c=>c.key);o[k]=order.filter(x=>box.querySelector(`input[value="${x}"]`)?.checked);t.closest('label').classList.toggle('on',t.checked);return schedule()}
-    const map={rpType:'type',rpWho:'who',rpPerson:'consultant',rpPeriod:'period',rpMonth:'month',rpFrom:'from',rpTo:'to',rpModule:'module',rpProject:'project',rpStatus:'status',rpSearch:'search',rpRows:'rowsBy',rpCols:'columnsBy',rpScope:'ticketScope'};
+    if(t.closest('[data-groups]')){const cur=(o.groups||[]).filter(k=>GROUPS[k]);o.groups=t.checked?[...cur.filter(k=>k!==t.value),t.value]:cur.filter(k=>k!==t.value);const box=t.closest('[data-groups]');box.outerHTML=groupChecks(o.groups);return schedule()}
+    if(t.closest('[data-checks]')){const box=t.closest('[data-checks]'),k=box.dataset.checks;const order=(CATALOG[k]?.[0]||Object.keys(MEASURES).map(key=>({key}))).map(c=>c.key);o[k]=order.filter(x=>box.querySelector(`input[value="${x}"]`)?.checked);t.closest('label').classList.toggle('on',t.checked);return schedule()}
+    const smap={rpSWho:'who',rpSPerson:'consultant',rpSPeriod:'period',rpSMonth:'month',rpSFromMonth:'fromMonth',rpSToMonth:'toMonth',rpSFrom:'from',rpSTo:'to'};
+    if(smap[t.id]){s[smap[t.id]]=t.value;saveStd();if(t.id==='rpSWho'||t.id==='rpSPeriod')return apply();return schedule()}
+    const map={rpType:'type',rpWho:'who',rpPerson:'consultant',rpPeriod:'period',rpMonth:'month',rpFromMonth:'fromMonth',rpToMonth:'toMonth',rpFrom:'from',rpTo:'to',rpModule:'module',rpProject:'project',rpStatus:'status',rpSearch:'search',rpRows:'rowsBy',rpCols:'columnsBy',rpScope:'ticketScope'};
     if(map[t.id]){o[map[t.id]]=t.value;if(['rpType','rpWho','rpPeriod'].includes(t.id))return apply();return schedule()}
     if(t.id==='rpExtra'){o.includeSummary=t.checked;return schedule()}
     if(t.id==='rpOnlyHours'){o.onlyHours=t.checked;return schedule()}
     if(t.id==='rpByPerson'){o.byConsultant=t.checked;return schedule()}
-    if(/^rpG\d$/.test(t.id)){const i=+t.id.slice(3);o.groups=[0,1,2].map(j=>$('rpG'+j)?.value||'');if(!o.groups[0])o.groups[0]='consultant';o.groups=o.groups.filter(Boolean);return schedule()}
   }
   function schedule(){clearTimeout(timer);timer=setTimeout(preview,200)}
   function problem(c){
-    if(o.who==='me'&&!c.consultant)return 'Enter your name at the top of the tracker, or choose “All consultants”.';
-    if(o.who==='one'&&!c.consultant)return 'Select a consultant.';
-    if(o.period==='range'&&c.from&&c.to&&c.from>c.to)return '“From” must be on or before “To”.';
-    if(o.type==='detail'&&!o.columns.length||o.type==='tickets'&&!o.ticketColumns.length)return 'Select at least one column.';
+    if(c.who==='me'&&!c.consultant)return 'Enter your name at the top of the tracker, or choose \u201cAll consultants\u201d.';
+    if(c.who==='one'&&!c.consultant)return 'Select a consultant.';
+    if(c.period==='range'&&c.from&&c.to&&c.from>c.to)return '\u201cFrom\u201d must be on or before \u201cTo\u201d.';
+    if(c.period==='months'&&c.fromMonth>c.toMonth)return '\u201cFrom month\u201d must be on or before \u201cTo month\u201d.';
+    if(c.type==='summary'&&!(c.groups&&c.groups.length))return 'Select at least one group field.';
+    if(c.type==='summary'&&!(c.measures&&c.measures.length))return 'Select at least one value to show.';
+    if(c.type==='detail'&&!c.columns.length||c.type==='tickets'&&!c.ticketColumns.length||c.type==='effort'&&!c.effortColumns.length)return 'Select at least one column.';
     return '';
   }
   let last=null;
+  const cellText=(v,col)=>{if(col.type==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(v))return v.split('-').reverse().join('-');const x=String(v??'');return col.type==='long'&&x.length>160?x.slice(0,160)+'\u2026':x};
   function preview(){
     if(!mounted||!$('rpPreview'))return;
     const c=current(),bad=problem(c);
-    if(bad){$('rpPreview').innerHTML=`<p class="empty">${html(bad)}</p>`;$('rpCount').textContent='';$('rpDownload').disabled=$('rpWorkbook').disabled=true;last=null;return}
+    if(bad){$('rpPreview').innerHTML=`<p class="empty">${html(bad)}</p>`;$('rpCount').textContent='';$('rpPreviewNote').textContent='';$('rpDownload').disabled=$('rpWorkbook').disabled=true;last=null;return}
     const t=performance.now();
     last=build(api.getData(),c,api.rowById,{actor:text(api.getActor()),preview:true});
     const m=last.main,shown=m.rows.slice(0,25);
-    $('rpCount').textContent=`${m.rows.length-(m.boldRows?.size||0)} rows · ${last.acts} entries · ${last.hours} h · ${last.sheetCount} sheets`;
-    $('rpPreviewNote').textContent=(m.rows.length>25?'first 25 of '+m.rows.length+' rows':'')+(last.note?' · '+last.note:'');
-    $('rpPreview').innerHTML=m.rows.length?`<table><thead><tr>${m.columns.map(x=>`<th>${html(x.label)}</th>`).join('')}</tr></thead><tbody>${shown.map((r,i)=>`<tr class="${m.boldRows?.has(i)?'tot':''}">${r.map((v,j)=>`<td>${html(m.columns[j].type==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().join('-'):v)}</td>`).join('')}</tr>`).join('')}${m.rows.length>25&&m.boldRows?.has(m.rows.length-1)?`<tr class="tot">${m.rows.at(-1).map(v=>`<td>${html(v)}</td>`).join('')}</tr>`:''}</tbody></table>`:'<p class="empty">No activity for this selection.</p>';
+    const row=(r,cls)=>`<tr class="${cls}">${r.map((v,j)=>`<td class="${m.columns[j]?.type==='long'?'long':''}">${html(cellText(v,m.columns[j]||{}))}</td>`).join('')}</tr>`;
+    $('rpCount').textContent=`${m.rows.length-(m.boldRows?.size||0)} rows \u00b7 ${last.acts} entries \u00b7 ${last.hours} h \u00b7 ${last.sheetCount} sheets`;
+    $('rpPreviewNote').textContent=(m.rows.length>25?'first 25 of '+m.rows.length+' rows':'')+(last.note?' \u00b7 '+last.note:'');
+    $('rpPreview').innerHTML=m.rows.length?`<table><thead><tr>${m.columns.map(x=>`<th>${html(x.label)}</th>`).join('')}</tr></thead><tbody>${shown.map((r,i)=>row(r,m.boldRows?.has(i)?'tot':'')).join('')}${m.rows.length>25&&m.boldRows?.has(m.rows.length-1)?row(m.rows.at(-1),'tot'):''}</tbody></table>`:'<p class="empty">No activity for this selection.</p>';
     $('rpDownload').disabled=$('rpWorkbook').disabled=!m.rows.length;
     $('rpWorkbook').hidden=!api.canOpenWorkbook();
     last.ms=performance.now()-t;
   }
   function fileName(c){
     const who=c.consultant?c.consultant.replace(/[^\p{L}\p{N}]+/gu,'-'):'Team';
-    const when=c.period==='month'?c.month:c.period==='range'?(c.from+'_to_'+c.to):'All-time';
-    const kind={detail:'Daily-activity',timesheet:'Timesheet',summary:'Summary',tickets:'Tickets'}[c.type]||'Report';
+    const when=c.period==='month'?c.month:c.period==='months'?(c.fromMonth===c.toMonth?c.fromMonth:c.fromMonth+'_to_'+c.toMonth):c.period==='range'?(c.from+'_to_'+c.to):'All-time';
+    const kind={effort:'Ticket-effort',detail:'Daily-activity',timesheet:'Timesheet',summary:'Summary',tickets:'Tickets'}[c.type]||'Report';
     return `Activity-${kind}-${who}-${when}.xlsx`.replace(/-+/g,'-');
   }
-  async function exportNow(mode){
+  async function exportNow(how){
     preview();if(!last)return;
     const c=current();
     try{
-      msg('Building Excel file…');
+      msg('Building Excel file\u2026');
       const full=build(api.getData(),c,api.rowById,{actor:text(api.getActor())});
       const bytes=await TrackerXlsx.build(full.sheets),name=fileName(c);
-      await api.exportFile({filename:name,base64:TrackerXlsx.base64(bytes),mode});
-      msg(mode==='workbook'?'Opened in a new Excel workbook ('+name+').':'Downloaded '+name+' ('+Math.max(1,Math.round(bytes.length/1024))+' KB). If nothing appears, use “Open as new Excel workbook”.');
-    }catch(e){msg((e.message||String(e))+' Try “Open as new Excel workbook”.',true)}
+      await api.exportFile({filename:name,base64:TrackerXlsx.base64(bytes),mode:how});
+      msg(how==='workbook'?'Opened in a new Excel workbook ('+name+').':'Downloaded '+name+' ('+Math.max(1,Math.round(bytes.length/1024))+' KB). If nothing appears, use \u201cOpen as new Excel workbook\u201d.');
+    }catch(e){msg((e.message||String(e))+' Try \u201cOpen as new Excel workbook\u201d.',true)}
   }
   function refresh(){if(mounted&&!$('reports').classList.contains('hidden'))apply()}
-  return {mount,refresh,build,REPORTS,ACT,TKT,GROUPS,MEASURES,PRESETS};
+  return {mount,refresh,build,REPORTS,ACT,TKT,EFF,GROUPS,MEASURES,STANDARD};
 })();
 globalThis.TrackerXlsx=TrackerXlsx;globalThis.TrackerReports=TrackerReports;
 if(typeof module!=='undefined')module.exports={TrackerXlsx,TrackerReports};

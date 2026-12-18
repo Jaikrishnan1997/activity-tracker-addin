@@ -18,7 +18,7 @@ module.exports=async function real(root,{N=6,E=4,actor='Ravi',extra=''}={}){
   })();`;
   const server=http.createServer((req,res)=>{const p=path.join(root,decodeURIComponent(req.url.split('?')[0]));fs.readFile(p,(e,b)=>{if(e){res.writeHead(404);res.end();return}res.writeHead(200,{'content-type':p.endsWith('.html')?'text/html':p.endsWith('.js')?'text/javascript':'image/png'});res.end(b)})}).listen(0);
   const port=server.address().port;
-  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||(process.platform==='win32'?'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe':'/usr/bin/google-chrome'),args:['--no-sandbox']});
   const page=await browser.newPage({viewport:{width:1300,height:900},acceptDownloads:true});
   const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('dialog',d=>{errors.push('DIALOG '+d.message());d.dismiss()});
   await page.route(/officeapis|office\.js/,r=>r.fulfill({contentType:'text/javascript',body:stub}));

@@ -1,6 +1,14 @@
-# Support Activity Tracker — Excel Online add-in (V7.6)
+# Support Activity Tracker — Excel Online add-in (V7.7)
 
-## What's new in V7.6
+## What's new in V7.7
+- **Reports & export split into Fixed reports and Dynamic report builder** (two separate workspaces, never mingled):
+  - **Fixed reports** – ready-to-use layouts with a clear output description; pick one of 6 fixed reports (*Ticket effort summary*, *Timesheet · ticket by day*, *Daily entries*, *Team · hours by consultant*, *Team · effort by module*, *Team · tickets with hours per consultant*), select *Whose work* and *Period*, and download.
+  - **Dynamic report builder** – choose any report structure, filter by module/project/status/ticket, and dynamically pick exact fields, multi-field grouping in any column order (14 group fields, no 3-field limit), totals/notes, and personal defaults. "Open in Dynamic report builder" copies any fixed report into the builder as a starting point.
+- **Ticket effort summary** (new, default fixed report for consultant monthly manager submissions). One row per ticket worked in the selected period (`Entry ID`, `Ticket number`, `Ticket description`, `Module`, `Project`, `Current status`, `Days worked`, `Effort hours`, `Daily notes`). Only hours and notes logged inside the selected period count — a ticket created or worked in an earlier month shows only the selected month's effort when you report for this month. With *All consultants*, outputs one row per consultant + ticket.
+- **Period selector: From month – to month** (e.g. `Nov-2026` to `Dec-2026`), alongside *One month*, *Date range*, and *All time*. Also fixes untouched *Date range* inputs so they always match the exact dates displayed on screen.
+- **Faster reports & large-workbook safety.** Activity History is indexed by date once per load (binary-searched by period so a monthly report on 2.5 lakh history rows builds in ~220 ms instead of scanning every row), ticket search and dropdown lists are cached per load, all-time hours are computed only when requested, "Worked on in period" ticket registers skip scanning all 1 lakh Tracker rows, and all exported `.xlsx` text cells are safely capped under Excel's 32,767-character limit.
+
+## V7.6
 - **Delete a daily entry.** In "View / correct daily hours" each of your own entries has a 🗑 Delete button (with Undo before saving). A deleted entry stays in Activity History as an audit row: Action = `deleted`, hours blank, and Changed Fields records who deleted it and when. It is excluded from the app, dashboards and exports, and sheet totals of the hours column are no longer counted. An entry that also recorded ticket changes (for example a status change) can't be deleted; set its hours to 0 instead.
 - **Reports & export tab.** Download Excel reports for yourself, a chosen consultant or the whole team, by month, date range or all time, filtered by module, project, status or ticket:
   - *Daily activity detail* – one row per entry; choose any of 26 columns.
