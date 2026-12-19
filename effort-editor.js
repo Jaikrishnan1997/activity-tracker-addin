@@ -48,7 +48,8 @@ const EffortEditor=(()=>{
     root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close()}});
   }
   const data=()=>api.getData();
-  function entriesFor(id){return data().events.filter(e=>e.entry_id===id)}
+  function entriesFor(id){return api.eventsForEntry?api.eventsForEntry(id):data().events.filter(e=>e.entry_id===id)}
+  function findLog(logId){return api.eventById?api.eventById(logId):data().events.find(x=>x.id===logId)}
   function open(entryId){
     if(!api||busy)return;
     const row=api.rowById(entryId);
@@ -119,7 +120,10 @@ const EffortEditor=(()=>{
     for(const id of state.edits.keys()){const e=byId.get(id);if(e)touched.add(e.activity_date)}
     for(const a of state.adds)if(Number.isFinite(parse(a.hours,false)))touched.add(a.date);
     if(!touched.size)return '';
-    for(const e of data().events){
+    let minD='',maxD='';
+    for(const d of touched){if(!minD||d<minD)minD=d;if(!maxD||d>maxD)maxD=d}
+    const candidateEvents=api.eventsInRange?api.eventsInRange([minD,maxD],state.actor,false):data().events;
+    for(const e of candidateEvents){
       if(norm(e.actor)!==me||!touched.has(e.activity_date))continue;
       let h=e.hours??0;before.set(e.activity_date,(before.get(e.activity_date)||0)+h);
       const ed=e.entry_id===state.id?state.edits.get(e.id):null;
@@ -150,7 +154,7 @@ const EffortEditor=(()=>{
     const add=t.closest('[data-add]');
     if(add){const a=state.adds.find(x=>String(x.key)===add.dataset.add);if(a)a[kind]=t.value;totals();return}
     const tr=t.closest('[data-log]');if(!tr)return;
-    const e0=data().events.find(x=>x.id===tr.dataset.log);if(!e0)return;
+    const e0=findLog(tr.dataset.log);if(!e0)return;
     const cur=state.edits.get(e0.id)||{hours:e0.hours===null?'':String(e0.hours),note:e0.note};
     cur[kind]=t.value;
     const same=(text(cur.hours)===''?'':Number(cur.hours))===(e0.hours===null?'':e0.hours)&&text(cur.note)===text(e0.note);
@@ -176,9 +180,8 @@ const EffortEditor=(()=>{
   async function save(){
     const c=compute();if(c.bad||!c.changes||dayCheck())return totals();
     if(!api.isAvailable())return error('Wait until Excel finishes refreshing or saving, then retry.');
-    const byId=new Map(data().events.map(e=>[e.id,e]));
-    const deletes=[...state.deletes].map(id=>{const e=byId.get(id);return {log_id:id,sheet_row:e.sheet_row,original_entry_id:e.original_entry_id||'',old_hours:e.hours===null?'':e.hours,old_note:e.note}});
-    const updates=[...state.edits].filter(([id])=>!state.deletes.has(id)).map(([id,ed])=>{const e=byId.get(id);return {log_id:id,sheet_row:e.sheet_row,original_entry_id:e.original_entry_id||'',hours:ed.hours,old_hours:e.hours===null?'':e.hours,note:ed.note,old_note:e.note}});
+    const deletes=[...state.deletes].map(id=>{const e=findLog(id);return {log_id:id,sheet_row:e.sheet_row,original_entry_id:e.original_entry_id||'',old_hours:e.hours===null?'':e.hours,old_note:e.note}});
+    const updates=[...state.edits].filter(([id])=>!state.deletes.has(id)).map(([id,ed])=>{const e=findLog(id);return {log_id:id,sheet_row:e.sheet_row,original_entry_id:e.original_entry_id||'',hours:ed.hours,old_hours:e.hours===null?'':e.hours,note:ed.note,old_note:e.note}});
     const adds=state.adds.filter(a=>text(a.hours)).map(a=>({activity_date:a.date,hours:a.hours,note:a.note}));
     busy=true;api.setSaving(true);root.querySelectorAll('input,button').forEach(el=>el.disabled=true);error('Saving effort to Excel…');
     let done=false;

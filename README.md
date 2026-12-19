@@ -1,6 +1,20 @@
-# Support Activity Tracker — Excel Online add-in (V7.8)
+# Support Activity Tracker — Excel Online add-in (V7.9)
 
-## What's new in V7.8
+## What's new in V7.9
+- **Interactive `Dropdown values` tab (in-app management of the `Dropdown Values` worksheet):**
+  - Add or remove **Modules**, **Consultants (Assigned To)**, **Workflow Statuses** (with live Open/Done classification dots), **Pending With Owners** (with live Consultant/Client classification dots), **Projects**, and **Requested By** users directly inside the add-in without leaving to hand-edit cells in Excel.
+  - Shows active ticket-usage counts per value, supports pasting comma-separated values in bulk, offers 1-click **+ Sync from Tracker rows** to discover legacy values, auto-creates `Dropdown Values` if missing, enforces optimistic concurrency checks (`dropdownRevision`), and writes in `<= 4` tiny Office.js syncs (<5 KB) without reloading 1L+ `Tracker` or 2.5L+ `Activity History` rows.
+- **Fluid Bottom-to-Top Motion & Apple Watch Concentric Activity Rings (`Donut` mode):**
+  - GPU-accelerated (`transform` / `opacity`) bottom-to-top staggered rise across Dashboard KPI cards, sections, and SVG vertical column bars (`scaleY` rising from the baseline), with full `prefers-reduced-motion` compliance.
+  - **Apple Watch Health-Tracker Concentric Activity Rings:** selecting **Donut** on the Dashboard Dynamic Analytics Graph renders concentric rounded rings (*circle inside circle*) with translucent tinted ring tracks, clockwise 12-o'clock sweep animation, bidirectional ring ↔ legend hover glow, click-to-drill, and a 1-click `Rings` / `Classic` sub-mode toggle.
+- **Excel-Style Movable / Resizable Columns across Fast Entry & Data Tables:**
+  - Drag any column header's right border in **Fast Entry**, **Tickets & activities**, **Dashboard Ticket Effort**, **Attention**, **Consultant Scorecard**, or **Reports Preview** to widen or narrow columns at 60fps (`requestAnimationFrame` + `<colgroup>` fixed layout so neighboring columns never squish and Fast Entry inputs/textareas stretch to fill the column).
+  - Double-click any column divider to auto-fit width; custom widths persist per table in `localStorage` with a 1-click **⇄ Reset widths** button in Fast Entry.
+- **10x Hot-Path Scale Optimizations (1 Lakh Tickets / 2.5 Lakh History):**
+  - Indexed `O(1)` `eventsForEntry` and `eventById` maps plus binary-searched `dayCheck` range slicing eliminate `O(250,000)` per-keystroke scans in `EffortEditor` and ticket history panels.
+  - Virtualized `TrackerDropdowns` `.trackerSource` on `Manage entries` (`#manageSource`) eliminates 100,000-node `<option>` DOM explosions; zero-allocation visible-page slicing and cached `<select>` option lists make `Fast Entry` pagination instantaneous.
+
+## V7.8
 - **Frozen app header & navigation bar across all pages.** The header (*Support Activity Tracker* + *Your name*) and the tab bar (*Dashboard*, *Tickets & activities*, *Add / update*, *Fast Entry*, *Manage entries*, *Daily history*, *Reports & export*, *Refresh*, *Expand view* / *Return to Excel*) stay pinned at the top while scrolling any page, with a single-row scrollable tab strip on narrow Excel side panes and automatic scroll-to-top when switching tabs.
 - **Executive Project Manager Dashboard redesign:**
   - **5 high-signal executive KPI cards** (replacing 9 fragmented boxes): *Created in period* (with Incident / Request / CR mix), *Resolved in period* (with % of inflow & net backlog delta), *Logged effort* (hours, worked tickets, updates & avg hours/ticket), *Current open backlog* (with live Consultant/Client split bar), and *Action vs client wait* (with oldest client-ageing alert). Click any KPI card to drill straight into those tickets.

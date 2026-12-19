@@ -3,6 +3,7 @@ const FastEntry=(()=>{
   const id=k=>document.getElementById(k), text=v=>String(v??'').trim(), norm=v=>text(v).toLowerCase();
   const html=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fields=['Ticket Number','Ticket Description','Created Date','Type','assignments','effort','Status','Pending With','Requested by','Project','Brief Description','Pending With Business Date','Resolved Date'];
+  const COL_DEFAULTS=[118,155,265,148,150,320,242,150,155,155,155,265,165,148];
   const lists=['Type','Status','Pending With','Requested by','Project'];
   const required=['Ticket Number','Ticket Description','Created Date','Type'];
   const pairs=r=>r.assignments||TrackerStore.legacyPairs(r);
@@ -34,18 +35,18 @@ const FastEntry=(()=>{
       #fastGrid{overflow:auto;max-height:57vh;border:1px solid var(--line);border-radius:8px}
       #fast table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%}
       #fast td{padding:5px;white-space:normal;background:#fff;border-right:1px solid var(--line)}
-      #fast th{padding:10px;z-index:2}#fast td:first-child{min-width:95px;max-width:110px;padding:8px;font-weight:650}
+      #fast th{padding:10px 14px 10px 10px;z-index:2;position:sticky;top:0}#fast td:first-child{padding:8px;font-weight:650}
       #fast tr.fe-changed td{background:#fff8e6}#fast tr.fe-changed td:first-child{box-shadow:inset 3px 0 #ce8618}
-      #fast td :is(select,input,textarea){border:1px solid #d7dfe9;border-radius:5px;padding:6px;font-size:13px;width:150px;min-height:34px;background:white;color:inherit}
-      #fast td textarea{width:255px;resize:vertical;display:block;font:inherit;font-size:13px}
+      #fast td :is(select,input,textarea){border:1px solid #d7dfe9;border-radius:5px;padding:6px;font-size:13px;width:100%;min-width:0;min-height:34px;background:white;color:inherit}
+      #fast td textarea{width:100%;min-width:0;resize:vertical;display:block;font:inherit;font-size:13px}
       #fast td :focus-visible{outline:2px solid var(--blue);outline-offset:-1px}
-      #fast .fe-pair{display:flex;gap:4px;margin-bottom:3px}
-      #fast .fe-effort{min-width:215px;font-size:12.5px;line-height:1.45}
+      #fast .fe-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:4px;margin-bottom:3px;align-items:center}
+      #fast .fe-effort{min-width:0;width:100%;font-size:12.5px;line-height:1.45}
       #fast .fe-total{display:flex;align-items:baseline;gap:6px;padding:4px 6px;margin-bottom:4px;border-radius:6px;background:#eef5fc;color:#163e70}
       #fast .fe-total strong{font-size:15px}#fast .fe-after{color:#207347;font-weight:650}
-      #fast .fe-person{display:flex;justify-content:space-between;gap:10px;padding:2px 6px;border-bottom:1px dashed #e4eaf1}
+      #fast .fe-person{display:flex;justify-content:space-between;gap:8px;padding:2px 6px;border-bottom:1px dashed #e4eaf1}
       #fast .fe-person.me{background:#f3faf5;border-radius:5px;border-bottom:0;align-items:center;margin-top:3px;padding:4px 6px}
-      #fast .fe-person b{white-space:nowrap}#fast .fe-person.me input{width:72px;min-height:28px;padding:3px 5px}
+      #fast .fe-person b{white-space:nowrap}#fast .fe-person.me input{width:72px;flex-shrink:0;min-height:28px;padding:3px 5px}
       #fast .fe-plus{color:#207347;font-weight:650}
       #fast td button.fe-days{display:block;margin-top:6px;width:100%}
       #fast td button{padding:4px 7px;font-size:12px}
@@ -64,7 +65,7 @@ const FastEntry=(()=>{
     <div class="field"><label for="fastStatus">Status</label><select id="fastStatus"></select></div>
     <div class="field"><label for="fastMissing">Missing details</label><select id="fastMissing"><option value="">All tickets</option><option value="any">Any core detail</option><option value="either">Number or description</option>${core.map(k=>`<option value="${k}">${k==='assignments'?'Module / consultant':k}</option>`).join('')}</select></div>
     <button type="button" class="secondary" id="fastClear">Clear filters</button></div>
-    <div class="fe-bar"><span id="fastCount" aria-live="polite"></span><label class="muted" for="fastDate" style="display:flex;align-items:center;gap:6px">Work date for hours <input type="date" id="fastDate" style="width:auto;padding:5px 7px;border:1px solid #d7dfe9;border-radius:5px"></label><button id="fastAdd" class="secondary">+ New row</button><button id="fastReview" class="secondary">Review changes</button><button id="fastReset" class="secondary">Discard all</button><button id="fastSave">Save changed rows</button></div>
+    <div class="fe-bar"><span id="fastCount" aria-live="polite"></span><label class="muted" for="fastDate" style="display:flex;align-items:center;gap:6px">Work date for hours <input type="date" id="fastDate" style="width:auto;padding:5px 7px;border:1px solid #d7dfe9;border-radius:5px"></label><button type="button" id="fastResetCols" class="secondary" title="Restore default Fast Entry column widths">⇄ Reset widths</button><button id="fastAdd" class="secondary">+ New row</button><button id="fastReview" class="secondary">Review changes</button><button id="fastReset" class="secondary">Discard all</button><button id="fastSave">Save changed rows</button></div>
     <div id="fastConfirm" hidden>Discard all unsaved rows across all pages? <button id="fastDiscard">Discard changes</button> <button class="secondary" id="fastCancel">Keep editing</button></div>
     <p id="fastNote" role="status"></p>
     <div id="fastGrid" tabindex="0" role="region" aria-label="Editable tickets"></div>
@@ -81,6 +82,7 @@ const FastEntry=(()=>{
     id('fastDiscard').onclick=()=>{drafts.clear();note('');draw(0)};
     id('fastSave').onclick=save;
     id('fastReview').onclick=()=>{review=!review;draw(0)};
+    id('fastResetCols').onclick=()=>{globalThis.TableResizer?.reset('fastGrid');draw(page)};
     id('fastAdd').onclick=()=>{
       drafts.set('new:'+ ++serial,{base:null,label:'New '+serial,changes:{'Created Date':data().today||api.todayLocal()}});
       draw(0);id('fastGrid').querySelector('input').focus();
@@ -105,7 +107,9 @@ const FastEntry=(()=>{
     if(stamp&&stamp[0]===next[0]&&stamp[1]===next[1]){update();return;}
     stamp=next;
     id('fastPerson').innerHTML=options(['(Unassigned)',...people],id('fastPerson').value,'All consultants');
-    id('fastStatus').innerHTML=options(['(Not recorded)',...(lists.Status||[]),...rows.map(r=>r.Status)],id('fastStatus').value,'All statuses');
+    const stChoices=['(Not recorded)',...(lists.Status||[])],stSeen=new Set(stChoices.map(norm));
+    for(const r of rows){const s=text(r.Status);if(s&&!stSeen.has(norm(s))){stSeen.add(norm(s));stChoices.push(s)}}
+    id('fastStatus').innerHTML=options(stChoices,id('fastStatus').value,'All statuses');
     draw(page);
   }
   function filterRows(){
@@ -119,8 +123,10 @@ const FastEntry=(()=>{
       (!k||(k==='any'?core.some(f=>missing(r,f)):k==='either'?required.slice(0,2).some(f=>missing(r,f)):missing(r,k))));
     return {rows,invalid};
   }
+  let optListCache=null;
   function select(k,v,label,placeholder='Select',disabled=false){
-    return `<select data-field="${k}" aria-label="${html(label)}" ${disabled?'disabled':''}>${options(data().options[k]||[],v,placeholder)}</select>`;
+    const base=optListCache?.[k]||(data().options[k]||[]);
+    return `<select data-field="${k}" aria-label="${html(label)}" ${disabled?'disabled':''}>${options(base,v,placeholder)}</select>`;
   }
   function pairRow(p,label){
     return `<div class="fe-pair">${select('Module',p.module,label+' Module','Module')}${select('Assigned To',p.person,label+' Consultant','Consultant')}<button class="secondary" data-act="remove" aria-label="Remove assignment">×</button></div>`;
@@ -179,20 +185,30 @@ const FastEntry=(()=>{
     if(!drafts.size)review=false;
     const {rows,invalid}=filterRows();
     const added=[...drafts.keys()].filter(k=>!drafts.get(k).base).reverse();
-    const entries=review?[...drafts.keys()].reverse():[...added,...rows.map(r=>'id:'+r['Entry ID'])];
-    const byId=new Map(rows.map(r=>['id:'+r['Entry ID'],r]));
-    page=Math.max(0,Math.min(target,Math.ceil(entries.length/pageSize)-1));
+    const totalCount=review?drafts.size:added.length+rows.length;
+    page=Math.max(0,Math.min(target,Math.max(0,Math.ceil(totalCount/pageSize)-1)));
     const first=page*pageSize;
-    visible=entries.slice(first,first+pageSize).map(key=>drafts.has(key)?{key,...drafts.get(key)}:{key,base:byId.get(key),label:byId.get(key)['Entry ID'],changes:{}});
+    if(review){
+      const revKeys=[...drafts.keys()].reverse().slice(first,first+pageSize);
+      visible=revKeys.map(key=>({key,...drafts.get(key)}));
+    }else{
+      visible=[];
+      for(let idx=first;idx<Math.min(totalCount,first+pageSize);idx++){
+        if(idx<added.length){const key=added[idx];visible.push({key,...drafts.get(key)})}
+        else{const r=rows[idx-added.length],key='id:'+r['Entry ID'];visible.push(drafts.has(key)?{key,...drafts.get(key)}:{key,base:r,label:r['Entry ID'],changes:{}})}
+      }
+    }
+    optListCache=data().options||{};
     const grid=id('fastGrid');
-    grid.innerHTML=visible.length?`<table><thead><tr><th>Entry ID</th>${fields.map(k=>'<th>'+heading(k)+'</th>').join('')}</tr></thead><tbody>${visible.map(({key,base,label,changes},i)=>{
+    grid.innerHTML=visible.length?`<table><thead><tr><th data-col-key="Entry ID">Entry ID</th>${fields.map(k=>`<th data-col-key="${html(k)}">${heading(k)}</th>`).join('')}</tr></thead><tbody>${visible.map(({key,base,label,changes},i)=>{
       const r={...base,...changes};
       return `<tr data-index="${i}" class="${drafts.has(key)?'fe-changed':''}"><td>${html(label)}<br><button data-act="undo" class="secondary" ${drafts.has(key)?'':'hidden'}>${base?'Undo row':'Remove'}</button>${base?'<button class="secondary" data-act="manage">Remove / merge</button>':'<button class="secondary" data-act="existing" '+(duplicate({base},r['Ticket Number'])?'':'hidden')+'>Open existing</button>'}</td>${fields.map(k=>'<td>'+cell(k,r,label)+'</td>').join('')}</tr>`;
     }).join('')}</tbody></table>`:'<p class="empty">No matching tickets.</p>';
+    if(visible.length)globalThis.TableResizer?.enhance(grid,'fastGrid',{defaults:COL_DEFAULTS,onResize:()=>update()});
     grid.scrollTop=0;
     if(data().readOnly)grid.querySelectorAll('input,textarea,select,button').forEach(el=>el.disabled=!(el.dataset.act==='manage'&&data().maintenanceAllowed));
-    id('fastRange').textContent=invalid&&!review?'Created from must be on or before Created to.':(entries.length?`${first+1}–${first+visible.length} of `:'')+entries.length+(review?' changed rows':' rows');
-    id('fastPrev').disabled=!first;id('fastNext').disabled=first+pageSize>=entries.length;
+    id('fastRange').textContent=invalid&&!review?'Created from must be on or before Created to.':(totalCount?`${first+1}–${first+visible.length} of `:'')+totalCount+(review?' changed rows':' rows');
+    id('fastPrev').disabled=!first;id('fastNext').disabled=first+pageSize>=totalCount;
     update();
   }
   function update(){
@@ -204,6 +220,7 @@ const FastEntry=(()=>{
     id('fastConfirm').hidden=true;
     id('fastReview').disabled=!count&&!review;
     id('fastReview').textContent=review?'Back to tickets':'Review changes';
+    const rc=id('fastResetCols');if(rc)rc.disabled=!globalThis.TableResizer?.hasCustomWidths('fastGrid');
     if(count>limit)note('Save up to 200 rows at once. Undo excess rows first.',true);
   }
   function click(e){

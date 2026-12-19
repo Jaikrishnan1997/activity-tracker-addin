@@ -517,9 +517,14 @@ const TrackerReports=(()=>{
   let lc={rows:null,options:null};
   function lists(d){
     if(lc.rows!==d.rows||lc.options!==d.options){
-      const mods=[...new Set([...(d.options?.Module||[]),...d.rows.flatMap(r=>TrackerStore.modulesFor(r,''))].map(text).filter(Boolean))].sort();
-      const statuses=[...new Set([...(d.options?.Status||[]),...d.rows.map(r=>text(r.Status)).filter(Boolean)])];
-      lc={rows:d.rows,options:d.options,mods,statuses,projects:d.options?.Project||[]};
+      const modMap=new Map(),stMap=new Map();
+      for(const v of d.options?.Module||[]){const t=text(v);if(t&&!modMap.has(norm(t)))modMap.set(norm(t),t)}
+      for(const v of d.options?.Status||[]){const t=text(v);if(t&&!stMap.has(norm(t)))stMap.set(norm(t),t)}
+      for(const r of d.rows||[]){
+        for(const m of TrackerStore.modulesFor(r,'')){const t=text(m);if(t&&!modMap.has(norm(t)))modMap.set(norm(t),t)}
+        const s=text(r.Status);if(s&&!stMap.has(norm(s)))stMap.set(norm(s),s);
+      }
+      lc={rows:d.rows,options:d.options,mods:[...modMap.values()].sort(),statuses:[...stMap.values()],projects:d.options?.Project||[]};
     }
     return lc;
   }
@@ -600,7 +605,8 @@ const TrackerReports=(()=>{
     const row=(r,cls)=>`<tr class="${cls}">${r.map((v,j)=>`<td class="${m.columns[j]?.type==='long'?'long':''}">${html(cellText(v,m.columns[j]||{}))}</td>`).join('')}</tr>`;
     $('rpCount').textContent=`${m.rows.length-(m.boldRows?.size||0)} rows \u00b7 ${last.acts} entries \u00b7 ${last.hours} h \u00b7 ${last.sheetCount} sheets`;
     $('rpPreviewNote').textContent=(m.rows.length>25?'first 25 of '+m.rows.length+' rows':'')+(last.note?' \u00b7 '+last.note:'');
-    $('rpPreview').innerHTML=m.rows.length?`<table><thead><tr>${m.columns.map(x=>`<th>${html(x.label)}</th>`).join('')}</tr></thead><tbody>${shown.map((r,i)=>row(r,m.boldRows?.has(i)?'tot':'')).join('')}${m.rows.length>25&&m.boldRows?.has(m.rows.length-1)?row(m.rows.at(-1),'tot'):''}</tbody></table>`:'<p class="empty">No activity for this selection.</p>';
+    $('rpPreview').innerHTML=m.rows.length?`<table><thead><tr>${m.columns.map(x=>`<th data-col-key="${html(x.label)}">${html(x.label)}</th>`).join('')}</tr></thead><tbody>${shown.map((r,i)=>row(r,m.boldRows?.has(i)?'tot':'')).join('')}${m.rows.length>25&&m.boldRows?.has(m.rows.length-1)?row(m.rows.at(-1),'tot'):''}</tbody></table>`:'<p class="empty">No activity for this selection.</p>';
+    if(m.rows.length)globalThis.TableResizer?.enhance('rpPreview','reportsPreview',{defaults:m.columns.map(c=>c.type==='long'?260:Math.max(92,Math.round((c.width||12)*9.5)))});
     $('rpDownload').disabled=$('rpWorkbook').disabled=!m.rows.length;
     $('rpWorkbook').hidden=!api.canOpenWorkbook();
     last.ms=performance.now()-t;

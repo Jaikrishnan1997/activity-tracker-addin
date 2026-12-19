@@ -69,7 +69,8 @@ const TrackerDropdowns=(()=>{
   function source(){
     if(!active)return [];
     const el=active.el;
-    // A list may supply its options from memory (trackerSource) instead of thousands of DOM nodes.
+    // A select or list may supply its options from memory (trackerSource) instead of thousands of DOM nodes.
+    if(typeof el.trackerSource==='function')return el.trackerSource();
     const list=el.tagName==='SELECT'?null:document.getElementById(el.dataset.trackerList);
     if(typeof list?.trackerSource==='function')return list.trackerSource();
     const opts=el.tagName==='SELECT'?[...el.options]:[...(list?.options||[])];
@@ -147,7 +148,10 @@ const TrackerDropdowns=(()=>{
   }
   function choose(i){
     if(!active||!current[i]||current[i].disabled)return;
-    const el=active.el,value=current[i].value;close(true);
+    const el=active.el,opt=current[i],value=opt.value;close(true);
+    if(el.tagName==='SELECT'&&typeof el.trackerSource==='function'&&![...el.options].some(o=>o.value===value)){
+      const node=new Option(opt.label||value,value,true,true);el.append(node);
+    }
     el.value=value;
     // Mark selection so the ticket picker can distinguish chosen option from typed search.
     el.dispatchEvent(new CustomEvent('tracker-choice',{bubbles:true,detail:{value}}));

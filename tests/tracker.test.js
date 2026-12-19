@@ -345,6 +345,48 @@ test('reports: month report on 2.5 lakh history is fast after the first index', 
   assert.ok(ms < 1500);
 });
 
+test('Dropdown Values: add/remove values, optimistic concurrency, auto-create sheet, and tiny sync count on 30k workbook', async () => {
+  const book = workbook(30000, 1000); install(book);
+  const d = await S.read();
+  assert.deepStrictEqual(d.dropdownLists.Module, ['MM', 'SD']);
+  assert.ok(d.dropdownRevision && d.dropdownRevision !== 'missing');
+
+  book.syncs = 0; book.maxBytes = 0;
+  const nextLists = {
+    ...d.dropdownLists,
+    Module: ['MM', 'ABAP', 'UI5'], // removed SD, added ABAP & UI5
+    Status: ['Open', 'In Progress', 'UAT', 'Closed']
+  };
+  const saved = await S.saveDropdowns({ actor: 'Ravi', lists: nextLists, revision: d.dropdownRevision });
+  assert.ok(saved.ok);
+  assert.ok(book.syncs <= 4, 'saveDropdowns syncs: ' + book.syncs);
+  assert.ok(book.maxBytes < 50000, 'saveDropdowns payload should stay tiny: ' + book.maxBytes);
+  assert.deepStrictEqual(saved.lists.Module, ['MM', 'ABAP', 'UI5']);
+  assert.deepStrictEqual(saved.lists.Status, ['Open', 'In Progress', 'UAT', 'Closed']);
+
+  // Stale revision must be rejected safely
+  await assert.rejects(
+    S.saveDropdowns({ actor: 'Anu', lists: nextLists, revision: d.dropdownRevision }),
+    /changed in Excel/i
+  );
+
+  // Invalid slash/comma in Module or Assigned To must be rejected cleanly
+  await assert.rejects(
+    S.saveDropdowns({ actor: 'Anu', lists: { ...saved.lists, Module: ['MM / SD'] }, revision: saved.dropdownRevision }),
+    /cannot contain/i
+  );
+
+  // Auto-creates Dropdown Values sheet if missing from workbook
+  book.sheets.delete('Dropdown Values');
+  const dMissing = await S.read();
+  assert.strictEqual(dMissing.dropdownMissing, true);
+  assert.strictEqual(dMissing.dropdownRevision, 'missing');
+  const created = await S.saveDropdowns({ actor: 'Ravi', lists: nextLists, revision: dMissing.dropdownRevision });
+  assert.ok(created.ok && book.sheets.has('Dropdown Values'));
+  const dAfter = await S.read();
+  assert.deepStrictEqual(dAfter.options.Module, ['MM', 'ABAP', 'UI5']);
+});
+
 (async () => {
   let failed = 0;
   for (const [name, fn] of tests) {

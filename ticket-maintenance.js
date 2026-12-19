@@ -2,10 +2,16 @@
 /* Archive/merge UI; the lifecycle ledger keeps original records and raw work logs. */
 const TicketMaintenance=(()=>{
   const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let api,busy=false,sourceId='',targetHint='',confirmedRevision='',draftWarning=false,lastKept='';
+  let api,busy=false,sourceId='',targetHint='',confirmedRevision='',draftWarning=false,lastKept='',srcCacheRef=null,srcCacheOpts=null;
   const rows=()=>api.getData().maintenanceRows||api.getData().rows||[];
   const title=r=>[r['Entry ID'],r['Ticket Number']||'No client number',r['Ticket Description']||'No description'].join(' · ');
   function opts(r,selected,empty){return '<option value="">'+esc(empty)+'</option>'+r.map(x=>'<option value="'+esc(x['Entry ID'])+'" '+(x['Entry ID']===selected?'selected':'')+'>'+esc(title(x))+'</option>').join('')}
+  function bindSourceSelect(el,allRows,selectedObj){
+    if(allRows.length<=400){el.trackerSource=null;el.innerHTML=opts(allRows,selectedObj?.['Entry ID']||'','Select an entry');return}
+    if(srcCacheRef!==allRows){srcCacheRef=allRows;srcCacheOpts=null}
+    el.trackerSource=()=>srcCacheOpts||(srcCacheOpts=[{value:'',label:'Select an entry',disabled:false},...allRows.map(x=>({value:x['Entry ID'],label:title(x),disabled:false}))]);
+    el.innerHTML='<option value="">Select an entry</option>'+(selectedObj?'<option value="'+esc(selectedObj['Entry ID'])+'" selected>'+esc(title(selectedObj))+'</option>':'');
+  }
   const find=id=>rows().find(r=>r['Entry ID']===id);
   function candidates(source){const key=TrackerStore.ticketKey(source?.['Ticket Number']);return rows().filter(r=>r['Entry ID']!==source?.['Entry ID']&&TrackerStore.ticketKey(r['Ticket Number'])&&(!key||TrackerStore.ticketKey(r['Ticket Number'])===key))}
   function summary(r){
@@ -43,8 +49,8 @@ const TicketMaintenance=(()=>{
   }
   function render(reset=false){
     if(!api||busy||$('manage').classList.contains('hidden'))return;
-    const d=api.getData(),source=find(sourceId);
-    $('manageSource').innerHTML=opts(rows(),sourceId,'Select an entry');
+    const d=api.getData(),allRows=rows(),source=find(sourceId);
+    bindSourceSelect($('manageSource'),allRows,source);
     $('manageSource').value=source?sourceId:'';
     $('manageSourceSummary').innerHTML=summary(source);
     let candidatesList=source?candidates(source):[];

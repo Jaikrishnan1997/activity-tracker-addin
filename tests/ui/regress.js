@@ -191,8 +191,57 @@ async function setVal(sel,val){await p.fill(sel,val)}
   await p.click('#rpReset');await p.waitForTimeout(200);
   await p.click('#reports [data-mode=standard]');await p.waitForTimeout(200);
   ok('Back to Standard reports',await p.isVisible('#rpStd')&&!(await p.isVisible('#rpCustom')));
-  // O earlier features still fine after new tabs
-  await p.click('nav [data-tab=dashboard]');ok('Dashboard still renders after reports',(await txt('#metrics')).includes('Logged effort'));
+  // O Dropdown Values tab + Apple Watch Concentric Rings + Excel-style Column Resizing
+  await p.click('nav [data-tab=dashboard]');await p.waitForTimeout(80);
+  await p.click('#dynDim [data-dim=module]');await p.click('#dynViz [data-viz=donut]');await p.waitForTimeout(100);
+  const ringRadii=await p.$$eval('#dynStage svg.watch-svg circle.watch-ring',cs=>cs.map(c=>Number(c.getAttribute('r'))));
+  ok('Apple Watch Concentric Activity Rings render (circle inside circle)',ringRadii.length>=1&&(ringRadii.length===1||ringRadii[0]>ringRadii[1]),JSON.stringify(ringRadii));
+  await p.click('#dynStage [data-dstyle=classic]');await p.waitForTimeout(60);
+  ok('Donut sub-mode toggles between Apple Watch Rings and Classic ring',await p.$eval('#dynStage [data-dstyle=classic]',b=>b.classList.contains('on')));
+  await p.click('#dynStage [data-dstyle=rings]');await p.waitForTimeout(60);
+  await p.click('#dynDim [data-dim=trend]');await p.waitForTimeout(80);
+  ok('SVG columns carry bottom-to-top rise animation',(await p.$$('#dynStage svg.svg-chart rect.col-bar')).length>0);
+
+  // Excel-style movable/resizable columns in Fast Entry (zero neighbor squish + persistence + reset)
+  await p.click('nav [data-tab=fast]');await p.waitForTimeout(260);
+  const wBefore=await p.$$eval('#fastGrid table colgroup col',cs=>cs.slice(0,4).map(c=>parseFloat(c.style.width)));
+  const resizerLoc=p.locator('#fastGrid table thead th:nth-child(3) .col-resizer');
+  await resizerLoc.scrollIntoViewIfNeeded();
+  const handleBox=await resizerLoc.boundingBox();
+  const hitBefore=await p.evaluate(({x,y})=>{const el=document.elementFromPoint(x,y);return el?el.tagName+'.'+el.className:'null'},{x:handleBox.x+handleBox.width/2,y:handleBox.y+handleBox.height/2});
+  await p.mouse.move(handleBox.x+handleBox.width/2,handleBox.y+handleBox.height/2);
+  await p.mouse.down();
+  await p.mouse.move(handleBox.x+handleBox.width/2+95,handleBox.y+handleBox.height/2,{steps:6});
+  await p.mouse.up();
+  await p.waitForTimeout(80);
+  const wAfter=await p.$$eval('#fastGrid table colgroup col',cs=>cs.slice(0,4).map(c=>parseFloat(c.style.width)));
+  ok('Fast Entry column drag widens target column (+95px) without squishing neighbors',Math.round(wAfter[2]-wBefore[2])===95&&wAfter[1]===wBefore[1]&&wAfter[3]===wBefore[3],JSON.stringify({hitBefore,wBefore,wAfter}));
+  await p.click('#fastNext');await p.waitForTimeout(60);await p.click('#fastPrev');await p.waitForTimeout(60);
+  const wPersisted=await p.$eval('#fastGrid table colgroup col:nth-child(3)',c=>parseFloat(c.style.width));
+  ok('Fast Entry resized column width persists across pagination',wPersisted===wAfter[2],String(wPersisted));
+  await p.click('#fastResetCols');await p.waitForTimeout(60);
+  const wReset=await p.$eval('#fastGrid table colgroup col:nth-child(3)',c=>parseFloat(c.style.width));
+  ok('Reset widths button restores default Fast Entry column widths',wReset===wBefore[2],String(wReset));
+
+  // Dropdown values tab: add & remove values and persist to Excel Dropdown Values sheet
+  await p.click('nav [data-tab=dropdowns]');await p.waitForTimeout(120);
+  ok('Dropdown values tab renders all 6 editable category cards',(await p.$$('#dmGrid .dm-card')).length===6);
+  await p.fill('[data-dm-input="Module"]','ABAP, UI5');
+  await p.click('[data-dm-add="Module"]');
+  await p.click('[data-dm-del="Module"][data-dm-val="SD"]');
+  await p.fill('[data-dm-input="Status"]','UAT');
+  await p.click('[data-dm-add="Status"]');
+  await p.click('#dmSaveBtn');
+  await p.waitForFunction(()=>/Saved Dropdown Values/.test(document.getElementById('dmMsg').textContent),null,{timeout:5000});
+  const dvCells=await p.evaluate(()=>__book.sheets.get('Dropdown Values').cells.map(r=>r.slice()));
+  const dvMods=dvCells.slice(1).map(r=>r[1]).filter(Boolean);
+  ok('Dropdown values saved to Excel sheet (added ABAP & UI5, removed SD)',dvMods.includes('ABAP')&&dvMods.includes('UI5')&&!dvMods.includes('SD'),JSON.stringify(dvMods));
+  await p.click('nav [data-tab=entry]');await p.click('#entry button.secondary:has-text("+ New ticket")');await p.waitForTimeout(80);
+  const formMods=await p.$$eval('#assignmentRows .assign-module option',os=>os.map(o=>o.value).filter(Boolean));
+  const formStatuses=await p.$$eval('#f8 option',os=>os.map(o=>o.value).filter(Boolean));
+  ok('Add/update form dropdowns immediately reflect new Dropdown Values',formMods.includes('ABAP')&&!formMods.includes('SD')&&formStatuses.includes('UAT'),JSON.stringify({formMods,formStatuses}));
+
+  await p.click('nav [data-tab=dashboard]');ok('Dashboard still renders after all tabs',(await txt('#metrics')).includes('Logged effort'));
   ok('No page errors or browser dialogs (end)',R.errors.length===0,R.errors.join(' | '));
   await R.close();
   for(const r of results)console.log(r[0],r[1],r[2]?'· '+String(r[2]).slice(0,120):'');

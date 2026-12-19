@@ -1,5 +1,5 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Support Activity Tracker</title><script src="https://officeapis.public.onecdn.static.microsoft/1/office.js"></script><script src="office-backend.js?v=7.8.0"></script><script src="expanded-view.js?v=7.8.0"></script>
-<script src="compact-dropdown.js?v=7.8.0"></script><script src="fast-entry.js?v=7.8.0"></script><script src="ticket-maintenance.js?v=7.8.0"></script><script src="effort-editor.js?v=7.8.0"></script><script src="reports.js?v=7.8.0"></script><style>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Support Activity Tracker</title><script src="https://officeapis.public.onecdn.static.microsoft/1/office.js"></script><script src="office-backend.js?v=7.9.0"></script><script src="expanded-view.js?v=7.9.0"></script>
+<script src="compact-dropdown.js?v=7.9.0"></script><script src="column-resizer.js?v=7.9.0"></script><script src="fast-entry.js?v=7.9.0"></script><script src="ticket-maintenance.js?v=7.9.0"></script><script src="effort-editor.js?v=7.9.0"></script><script src="reports.js?v=7.9.0"></script><script src="dropdown-manager.js?v=7.9.0"></script><style>
 :root{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#152336;background:#f2f5fa;font-size:14px;--navy:#0f2744;--navy-2:#183a63;--blue:#2463eb;--blue-dark:#1d4ed8;--teal:#0d9488;--emerald:#15803d;--amber:#b45309;--line:#dde5f0;--line-soft:#edf1f7;--muted:#5e7087;--ease-out:cubic-bezier(.23,1,.32,1)}*{box-sizing:border-box}body{margin:0;-webkit-font-smoothing:antialiased}button,input,select,textarea{font:inherit}
 button,a.btn{cursor:pointer;border:0;background:var(--blue);color:#fff;border-radius:8px;font-weight:650;padding:9px 14px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:background-color .15s ease,color .15s ease,border-color .15s ease,box-shadow .15s ease,transform .14s var(--ease-out),opacity .15s ease}
 button:not(:disabled):active,a.btn:active{transform:scale(.98)}button:disabled{opacity:.48;cursor:default}button.secondary,a.secondary{background:#eef3f9;color:#1f3d63;border:1px solid #d9e3f0}@media(hover:hover) and (pointer:fine){button:not(:disabled):hover,a.btn:hover{background:var(--blue-dark)}button.secondary:not(:disabled):hover,a.secondary:hover{background:#e3ecf8;border-color:#c4d4e9}}
@@ -62,11 +62,33 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .dyn-tracks{display:flex;flex-direction:column;gap:3px}.dyn-track{height:9px;background:#edf2f8;border-radius:999px;overflow:hidden;display:flex}
 .dyn-val{text-align:right;font-weight:700;color:#152c4a;white-space:nowrap}.dyn-val small{font-weight:500;color:var(--muted);margin-left:4px}
 .svg-chart{width:100%;height:auto;max-height:255px;overflow:visible;display:block}
-.svg-chart .bar-hit{cursor:pointer;transition:opacity .12s ease}@media(hover:hover) and (pointer:fine){.svg-chart .bar-hit:hover{opacity:.82}}
-.donut-wrap{display:grid;grid-template-columns:175px 1fr;gap:16px;align-items:center;padding:6px 0}
-.donut-leg{display:flex;flex-direction:column;gap:5px;max-height:220px;overflow:auto}
-.donut-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:7px;font-size:12.5px;cursor:pointer;font-variant-numeric:tabular-nums}
-@media(hover:hover) and (pointer:fine){.donut-item:hover{background:#f3f7fe}}
+.svg-chart .bar-hit{cursor:pointer;transition:opacity .12s ease}@media(hover:hover) and (pointer:fine){.svg-chart .bar-hit:hover{opacity:.84}}
+/* Fluid GPU-only bottom-to-top motion & Apple Watch Concentric Activity Rings */
+@keyframes flowUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes barFlowX{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes colRiseUp{from{opacity:0;transform:scaleY(.05)}to{opacity:1;transform:scaleY(1)}}
+@keyframes watchRingSweep{from{stroke-dashoffset:var(--ring-c);opacity:.35}to{stroke-dashoffset:var(--ring-off);opacity:1}}
+main>section:not(.hidden){animation:flowUp .22s var(--ease-out) both}
+.cards .metric{animation:flowUp .26s var(--ease-out) both}
+.cards .metric:nth-child(2){animation-delay:30ms}.cards .metric:nth-child(3){animation-delay:60ms}.cards .metric:nth-child(4){animation-delay:90ms}.cards .metric:nth-child(5){animation-delay:120ms}
+.dash-visuals>.panel{animation:flowUp .28s var(--ease-out) 70ms both}
+.dyn-row,.top-tkt-row{animation:flowUp .22s var(--ease-out) both}
+.dyn-track i,.health-bar i,.mini-seg i,.cell-bar i{transform-origin:left center;animation:barFlowX .34s var(--ease-out) both}
+.svg-chart .col-bar{transform-box:fill-box;transform-origin:center bottom;animation:colRiseUp .36s cubic-bezier(.22,1,.36,1) both}
+.svg-chart .col-lbl{animation:flowUp .28s var(--ease-out) both}
+.donut-wrap{display:grid;grid-template-columns:208px 1fr;gap:18px;align-items:center;padding:4px 0}
+.donut-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.donut-sub-mode{display:inline-flex;gap:2px;background:#eef3f9;padding:2px;border-radius:7px;border:1px solid #dde6f2}
+.donut-sub-mode button{background:transparent;color:#475b74;border:0;padding:3px 8px;font-size:11px;font-weight:700;border-radius:5px}
+.donut-sub-mode button.on{background:#fff;color:var(--blue);box-shadow:0 1px 2px rgba(15,39,68,.1)}
+.watch-svg{display:block;overflow:visible;filter:drop-shadow(0 6px 16px rgba(15,39,68,.08))}
+.watch-ring{stroke-dashoffset:var(--ring-off);animation:watchRingSweep .72s cubic-bezier(.22,1,.36,1) both;cursor:pointer;transition:opacity .16s ease,filter .16s ease}
+.donut-wrap.has-hover .watch-ring:not(.is-focus){opacity:.26}
+.donut-wrap.has-hover .watch-ring.is-focus{opacity:1;filter:drop-shadow(0 0 6px var(--ring-glow,rgba(36,99,235,.45)))}
+.donut-leg{display:flex;flex-direction:column;gap:5px;max-height:224px;overflow:auto}
+.donut-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:8px;font-size:12.5px;cursor:pointer;font-variant-numeric:tabular-nums;border:1px solid transparent;transition:background-color .14s ease,border-color .14s ease,transform .14s var(--ease-out)}
+@media(hover:hover) and (pointer:fine){.donut-item:hover,.donut-item.is-focus{background:#f3f7fe;border-color:#d5e4fb;transform:translateX(2px)}}
+.ring-pill{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;margin-right:7px;flex-shrink:0;box-shadow:inset 0 0 0 3.5px var(--rc,#2463eb);background:rgba(255,255,255,.9)}
 .Swatch{width:9px;height:9px;border-radius:3px;flex-shrink:0;display:inline-block;margin-right:6px}
 .health-box{background:#f8fafd;border:1px solid var(--line);border-radius:11px;padding:12px 14px;margin-bottom:14px}
 .health-bar{display:flex;height:10px;border-radius:999px;overflow:hidden;background:#e9eef5;gap:2px;margin:9px 0}
@@ -111,7 +133,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .manage-preview{border:1px solid #d8e3f1;background:#f7faff;border-radius:8px;padding:13px;line-height:1.5;overflow-wrap:anywhere}
 .manage-preview p{margin-top:5px}.manage-action{color:#8f3a25!important}.duplicate-alert{margin-top:6px;color:#a13c26;font-size:12px;line-height:1.4}
 @media(max-width:560px){.shell{padding:8px}.panel{padding:12px}#manageTargetField{grid-column:span 1!important}}
-</style></head><body><div class="app-chrome" id="appChrome"><header><div class="brand"><div class="brandmark">AT</div><div><h1>Support Activity Tracker</h1><div class="sub">SharePoint Excel · V7.8</div></div></div><div class="identity"><label for="actor">Your name *</label><input id="actor" list="personList" placeholder="Enter your name" autocomplete="name"><datalist id="personList"></datalist></div></header><nav class="nav"><button data-tab="dashboard" class="active">Dashboard</button><button data-tab="records">Tickets &amp; activities</button><button data-tab="entry">Add / update</button><button data-tab="fast">Fast Entry</button><button data-tab="manage">Manage entries</button><button data-tab="history">Daily history</button><button data-tab="reports">Reports &amp; export</button><span class="spacer"></span><button class="secondary" id="refresh">Refresh</button><button id="expandView" class="hidden" type="button">⛶ Expand view</button><button id="closeView" class="hidden secondary" type="button">Return to Excel</button></nav></div><main class="shell"><div id="startupPanel" class="panel small-pad"><div class="heading" style="margin-bottom:0"><div><h3 id="startupStatus" role="status" aria-live="polite">Opening Activity Tracker…</h3><p id="startupHint" class="muted">Connecting to your open Excel workbook.</p></div><div class="toolbar"><button id="retryStart" class="secondary hidden" type="button">Retry connection</button><button id="reloadAddin" class="secondary hidden" type="button">Reload add-in</button></div></div></div><div id="workbookNotice" class="data-notice hidden"></div><div id="message" role="status" class="msg"></div><details class="alias-bar"><summary>⚙ Pending-side settings</summary><div class="field" style="margin-top:8px"><label for="clientAliases">Client owner aliases (comma-separated, saved in this browser)</label><input id="clientAliases" placeholder="Client or business owner name"><p class="muted">Use the same aliases on every device to classify existing pending-owner labels consistently.</p></div></details>
+</style></head><body><div class="app-chrome" id="appChrome"><header><div class="brand"><div class="brandmark">AT</div><div><h1>Support Activity Tracker</h1><div class="sub">SharePoint Excel · V7.9</div></div></div><div class="identity"><label for="actor">Your name *</label><input id="actor" list="personList" placeholder="Enter your name" autocomplete="name"><datalist id="personList"></datalist></div></header><nav class="nav"><button data-tab="dashboard" class="active">Dashboard</button><button data-tab="records">Tickets &amp; activities</button><button data-tab="entry">Add / update</button><button data-tab="fast">Fast Entry</button><button data-tab="manage">Manage entries</button><button data-tab="history">Daily history</button><button data-tab="reports">Reports &amp; export</button><button data-tab="dropdowns">Dropdown values</button><span class="spacer"></span><button class="secondary" id="refresh">Refresh</button><button id="expandView" class="hidden" type="button">⛶ Expand view</button><button id="closeView" class="hidden secondary" type="button">Return to Excel</button></nav></div><main class="shell"><div id="startupPanel" class="panel small-pad"><div class="heading" style="margin-bottom:0"><div><h3 id="startupStatus" role="status" aria-live="polite">Opening Activity Tracker…</h3><p id="startupHint" class="muted">Connecting to your open Excel workbook.</p></div><div class="toolbar"><button id="retryStart" class="secondary hidden" type="button">Retry connection</button><button id="reloadAddin" class="secondary hidden" type="button">Reload add-in</button></div></div></div><div id="workbookNotice" class="data-notice hidden"></div><div id="message" role="status" class="msg"></div><details class="alias-bar"><summary>⚙ Pending-side settings</summary><div class="field" style="margin-top:8px"><label for="clientAliases">Client owner aliases (comma-separated, saved in this browser)</label><input id="clientAliases" placeholder="Client or business owner name"><p class="muted">Use the same aliases on every device to classify existing pending-owner labels consistently.</p></div></details>
 <section id="dashboard"><div class="panel"><div class="dash-head"><div><h2 id="dashTitle">Executive delivery dashboard</h2><p class="muted" id="scopeLabel">Current team overview</p></div><div class="toolbar"><div class="seg-pills" id="quickPeriods" aria-label="Quick period"><button type="button" data-qperiod="this_month">This month</button><button type="button" data-qperiod="last_month">Last month</button><button type="button" data-qperiod="90d">Last 90 days</button><button type="button" data-qperiod="all">All time</button></div><span class="pill" id="refreshed" style="background:#f1f5fb;color:#475b74;font-weight:600"></span></div></div><div class="dash-bar"><div class="filters"><div class="field"><label for="perspective">Perspective</label><select id="perspective"><option value="team">Project manager / team</option><option value="consultant">Consultant</option></select></div><div class="field" id="personField"><label for="person">Consultant</label><select id="person"></select></div><div class="field"><label for="period">Period</label><select id="period"><option value="month">Monthly</option><option value="range">Date range</option><option value="all">All time</option></select></div><div class="field" id="monthField"><label for="month">Month</label><input type="month" id="month"></div><div class="field hidden" id="fromField"><label for="from">From</label><input type="date" id="from"></div><div class="field hidden" id="toField"><label for="to">To</label><input type="date" id="to"></div></div></div><div id="rangeWarning" class="data-notice hidden"></div><div class="cards" id="metrics"></div><p class="muted" style="font-size:11.5px">Created &amp; resolved follow ticket dates; effort &amp; updates follow activity date. Open backlog and pending ownership reflect current live queue status. Click any KPI card or chart bar to drill down.</p></div>
 <div class="dash-visuals"><div class="panel"><div class="viz-toolbar"><div><h3 id="dynTitle">Team &amp; workload analytics</h3><p class="muted" id="dynSub">Dynamic breakdown · click any item to filter tickets below</p></div><div class="seg-pills" id="dynViz" aria-label="Chart style"><button type="button" data-viz="bars" class="on">Bars</button><button type="button" data-viz="cols">Columns</button><button type="button" data-viz="donut">Donut</button></div></div><div class="viz-toolbar" style="margin-bottom:10px"><div class="seg-pills" id="dynDim" aria-label="Dimension"><button type="button" data-dim="consultant" class="on">Consultants</button><button type="button" data-dim="trend">Trend</button><button type="button" data-dim="module">Modules</button><button type="button" data-dim="project">Projects</button><button type="button" data-dim="workflow">Status &amp; pending</button></div><div class="seg-pills" id="dynMetric" aria-label="Metric"><button type="button" data-metric="hours" class="on">Effort hours</button><button type="button" data-metric="flow">Created vs Resolved</button><button type="button" data-metric="open">Open backlog</button><button type="button" data-metric="worked">Tickets worked</button></div></div><div id="dynStage" class="viz-stage"></div><div class="viz-foot"><span id="dynSummary"></span><button type="button" class="secondary hidden" id="dynClearDrill" style="padding:3px 9px;font-size:11.5px">Clear drill-down ✕</button></div></div>
 <div class="panel"><div class="heading" style="margin-bottom:10px"><div><h3>Queue health &amp; top effort</h3><p class="muted">Live pending split and highest-effort tickets in period</p></div></div><div class="health-box"><div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:#1e3656"><span>Current open ownership</span><span id="healthTotal" class="muted" style="font-weight:650"></span></div><div class="health-bar" id="healthBar"></div><div class="health-legend" id="healthLegend"></div></div><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:7px"><h4 style="font-size:13px;color:#162d4b">Top effort tickets in period</h4><span class="muted" style="font-size:11.5px" id="topEffortMeta"></span></div><div id="ticketHoursChart" class="top-tkt"></div></div></div>
@@ -119,7 +141,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <div class="panel" id="dashWorkbench"><div class="wb-tabs"><div class="seg-pills" id="wbSwitch" role="tablist"><button type="button" role="tab" data-wb="effort" class="on">Ticket effort &amp; assignments <span class="wb-badge" id="effBadge">0</span></button><button type="button" role="tab" data-wb="attention">Open items needing attention <span class="wb-badge warn" id="attnBadge">0</span></button></div><span class="muted" id="wbHint">One line per ticket · hours scoped to selected period</span></div><div id="effortPane"><div class="filters compact-filter" style="justify-content:space-between"><div class="filters" style="flex:1"><div class="field"><label for="effortSearch">Search tickets</label><input id="effortSearch" placeholder="Ticket number or description"></div><div class="field"><label for="effortFilter">Show tickets</label><select id="effortFilter"><option value="all">All scoped tickets</option><option value="logged">Worked on in period</option><option value="created">Created in period</option><option value="resolved">Resolved in period</option><option value="open">Current open tickets</option></select></div><div class="field"><label for="effortStatus">Status</label><select id="effortStatus"><option value="">All statuses</option></select></div><div class="field"><label for="effortModule">Module</label><select id="effortModule"><option value="">All modules</option></select></div><div class="field"><label for="effortAssignee">Assigned to</label><select id="effortAssignee"><option value="">All consultants</option></select></div><div class="field"><label for="effortPending">Pending side</label><select id="effortPending"><option value="">All sides</option><option>Client</option><option>Consultant</option><option>Other / review</option><option>Not specified</option><option>Not applicable</option></select></div><div class="field"><label for="effortSort">Sort by</label><select id="effortSort"><option value="hours">Highest effort</option><option value="low">Lowest effort</option><option value="recent">Newest created</option><option value="ticket">Ticket number</option></select></div></div></div><p id="effortScope" class="muted" style="margin-bottom:8px"></p><div class="tablewrap" id="ticketEffort"></div><div class="pagination" id="effortPager"></div></div><div id="attentionPane" class="hidden"><p class="muted" style="margin-bottom:8px">Sorted by oldest client-pending ageing first so blockers surface immediately. Unknown statuses can be filtered under Tickets &amp; activities.</p><div class="tablewrap" id="attention"></div></div></div></section>
 <section id="records" class="hidden"><div class="panel"><div class="heading"><div><h2>Tickets &amp; activities</h2><p class="muted">One row per client ticket. Daily work is recorded separately.</p></div><button onclick="newEntry()">+ New ticket</button></div><div class="filters"><div class="field" style="flex:1;min-width:220px"><label for="search">Search all fields</label><input id="search" placeholder="Ticket, description, entry ID, owner…" style="max-width:none"></div><div class="field"><label for="recordPerson">Assigned to</label><select id="recordPerson"></select></div><div class="field"><label for="recordStatus">Status</label><select id="recordStatus"><option value="">All statuses</option></select></div><div class="field"><label for="recordPending">Pending side</label><select id="recordPending"><option value="">All</option><option>Client</option><option>Consultant</option><option>Not specified</option><option>Other / review</option><option>Not applicable</option></select></div><div class="field"><label for="recordBasis">Date basis</label><select id="recordBasis"><option value="all">Any date</option><option value="created">Created date</option><option value="worked">Activity date</option><option value="resolved">Resolved date</option><option value="pending">Business-pending date</option></select></div><div class="field hidden" id="recordFromField"><label for="recordFrom">From</label><input id="recordFrom" type="date"></div><div class="field hidden" id="recordToField"><label for="recordTo">To</label><input id="recordTo" type="date"></div></div><div id="recordSummary" class="record-summary"></div><p class="count" id="recordCount" style="margin:15px 0 8px"></p><div class="tablewrap" id="recordsTable"></div><div class="pagination" id="recordPager"></div></div></section>
 <section id="entry" class="hidden"><div class="panel"><div class="heading"><div><h2 id="entryHeading">New ticket</h2><p class="muted" id="entrySub">Create one ticket, then log work against it.</p></div><div class="toolbar"><button class="secondary" type="button" onclick="show('fast')">Fast Entry</button><button class="secondary" onclick="newEntry()">+ New ticket</button></div></div><div class="field" style="margin-bottom:14px"><label for="find">Find an existing ticket</label><input id="find" list="entryList" placeholder="Enter client ticket number or Entry ID"><datalist id="entryList"></datalist><span class="muted">Pick a ticket from the list (or type its number and press Enter). Its details load straight away.</span></div><div id="switchGuard" class="data-notice hidden" role="alert"><span id="switchGuardText">You have unsaved changes on this ticket.</span> <button type="button" id="switchGuardGo">Discard changes &amp; continue</button> <button type="button" class="secondary" id="switchGuardStay">Keep editing</button></div><div id="ticketSummary" class="ticket-summary hidden"></div><div id="ticketEffortSummary" class="ticket-effort-summary hidden" aria-label="Ticket effort summary"></div><form id="entryForm"><div class="toolbar hidden" id="editTools"><button class="secondary" type="button" id="toggleMetadata">Hide ticket details</button><span class="muted" id="metadataHint">Change any detail below, add today’s note / hours, then save. Unchanged details are not rewritten.</span></div><div id="metadataPanel"><div class="grid" id="fields"></div></div><div id="quickWorkflow" class="grid hidden" style="margin-top:14px"><div class="field"><label for="quickStatus">Current status</label><select id="quickStatus"></select></div><div class="field"><label for="quickPending">Pending with</label><select id="quickPending"></select></div></div><div class="section-title"><h3>Daily work log</h3><p class="muted">Notes and effort are optional. The update is attributed to the person in Updated by.</p></div><div class="grid"><div class="field"><label for="entryActor">Updated by *</label><input id="entryActor" list="personList" placeholder="Enter your name" autocomplete="name" required></div><div class="field"><label for="activityDate">Activity date *</label><input id="activityDate" required type="date"></div><div class="field"><label for="hours">Effort hours (optional)</label><input id="hours" type="number" min="0" max="24" step="0.25" placeholder="e.g. 2.5"><span id="hoursPreview" class="muted" aria-live="polite"></span></div><div class="field wide"><label for="note">What did you work on today? (optional)</label><textarea id="note" placeholder="Progress, next action, blocker or feedback"></textarea></div></div><div id="editWarning" class="data-notice hidden"></div><div class="toolbar" style="margin-top:17px"><button id="saveBtn" type="submit">Create ticket</button><button type="button" class="secondary" onclick="show('records')">Cancel</button></div></form></div><div id="entryHistory" class="panel hidden"><h3>Activity history for this ticket</h3><div id="entryEvents"></div></div></section>
-<section id="fast" class="hidden"></section><section id="reports" class="hidden"></section><section id="manage" class="hidden"></section><section id="history" class="hidden"><div class="panel"><div class="heading"><div><h2>Daily activity history</h2><p class="muted">Shows updates recorded in the Activity History worksheet. Direct cell edits refresh current data but do not create daily-log entries.</p></div></div><div class="filters"><div class="field"><label for="historyFrom">From</label><input type="date" id="historyFrom"></div><div class="field"><label for="historyTo">To</label><input type="date" id="historyTo"></div><div class="field"><label for="historyPerson">Logged by</label><select id="historyPerson"></select></div><div class="field" style="flex:1"><label for="historySearch">Search</label><input id="historySearch" placeholder="Entry ID, daily note, status…"></div></div><div id="historyList"></div><div class="pagination" id="historyPager"></div></div></section><p class="footer">This add-in updates the open workbook. Your name is self-entered for activity history. Excel handles coauthoring; reload before saving overlapping changes.</p></main>
+<section id="fast" class="hidden"></section><section id="reports" class="hidden"></section><section id="dropdowns" class="hidden"></section><section id="manage" class="hidden"></section><section id="history" class="hidden"><div class="panel"><div class="heading"><div><h2>Daily activity history</h2><p class="muted">Shows updates recorded in the Activity History worksheet. Direct cell edits refresh current data but do not create daily-log entries.</p></div></div><div class="filters"><div class="field"><label for="historyFrom">From</label><input type="date" id="historyFrom"></div><div class="field"><label for="historyTo">To</label><input type="date" id="historyTo"></div><div class="field"><label for="historyPerson">Logged by</label><select id="historyPerson"></select></div><div class="field" style="flex:1"><label for="historySearch">Search</label><input id="historySearch" placeholder="Entry ID, daily note, status…"></div></div><div id="historyList"></div><div class="pagination" id="historyPager"></div></div></section><p class="footer">This add-in updates the open workbook. Your name is self-entered for activity history. Excel handles coauthoring; reload before saving overlapping changes.</p></main>
 <script>
 const $=id=>document.getElementById(id), escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let storeApi=TrackerStore, expandedHost=null; const expandedToken=ExpandedTracker.expandedToken(location.hash);
@@ -130,6 +152,18 @@ const pageSize=30;let fullEffortReport=null,effortSource=null,historyPage=0,last
 // Lookups by Entry ID and cached search text keep screens fast with lakhs of rows.
 let rowIndex=new Map(),rowIndexSource=null;
 function rowById(id){if(rowIndexSource!==data.rows){rowIndexSource=data.rows;rowIndex=new Map(data.rows.map(r=>[r['Entry ID'],r]))}return rowIndex.get(id)}
+let evMapSource=null,evByEntry=new Map(),evById=new Map();
+function ensureEventMaps(){
+  if(evMapSource===data.events)return;
+  evMapSource=data.events;evByEntry=new Map();evById=new Map();
+  for(const e of data.events){
+    if(e.id)evById.set(e.id,e);
+    let arr=evByEntry.get(e.entry_id);if(!arr){arr=[];evByEntry.set(e.entry_id,arr)}
+    arr.push(e);
+  }
+}
+function eventsForEntry(entryId){ensureEventMaps();return evByEntry.get(entryId)||[]}
+function eventById(logId){ensureEventMaps();return evById.get(logId)}
 const searchCache=new WeakMap();
 function searchText(r){let t=searchCache.get(r);if(t===undefined){t=norm([r['Entry ID'],r['Ticket Number'],r['Ticket Description'],r['Brief Description'],r.Type,r.Status,r['Requested by'],r['Pending With'],TrackerStore.pairText(r.assignments||[])].join(' '));searchCache.set(r,t)}return t}
 function eventText(e){let t=searchCache.get(e);if(t===undefined){t=norm([e.entry_id,e.actor,e.note,e.status,e.pending,e.assigned_to,e.activity_date,JSON.stringify(e.changes||{})].join(' '));searchCache.set(e,t)}return t}
@@ -138,7 +172,7 @@ function effortIndex(){if(effortSource!==data.events){effortSource=data.events;f
 const fieldId=k=>'f'+fields.indexOf(k);
 const norm=v=>String(v??'').trim().toLowerCase();const persons=v=>[...new Set(String(v??'').split(/[\/,;\n]+/).map(x=>x.trim()).filter(x=>x&&x!=='-').map(norm))];const assigned=TrackerStore.assigned;const monthKey=v=>{let m=String(v??'').match(/^([A-Za-z]{3})-(\d{2})$/);if(!m)return '';let i=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[1].toLowerCase());return i<0?'':`20${m[2]}-${String(i+1).padStart(2,'0')}`};const todayLocal=()=>{let d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};const labelFor=r=>`${r['Ticket Number']||'No client number'} | ${r['Entry ID']} | ${String(r['Ticket Description']||r['Brief Description']||'No description').replace(/\s+/g,' ').slice(0,85)}`;
 function message(t='',error=false){$('message').textContent=t;$('message').classList.toggle('error',error)}
-function show(n){if(saving&&n!==tab)return;const changed=tab!==n;tab=n;for(const x of ['dashboard','records','entry','fast','manage','history','reports'])$(x).classList.toggle('hidden',x!==n);let act=null;document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===n;b.classList.toggle('active',on);if(on)act=b});try{if(changed&&window.scrollY>40)window.scrollTo(0,0);act?.scrollIntoView?.({block:'nearest',inline:'nearest'})}catch{}if(n==='dashboard')draw();if(n==='records')drawRecords();if(n==='history')drawHistory();if(n==='fast')globalThis.FastEntry?.refresh();if(n==='manage')globalThis.TicketMaintenance?.refresh();if(n==='reports')globalThis.TrackerReports?.refresh()}
+function show(n){if(saving&&n!==tab)return;const changed=tab!==n;tab=n;for(const x of ['dashboard','records','entry','fast','manage','history','reports','dropdowns'])$(x).classList.toggle('hidden',x!==n);let act=null;document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===n;b.classList.toggle('active',on);if(on)act=b});try{if(changed&&window.scrollY>40)window.scrollTo(0,0);act?.scrollIntoView?.({block:'nearest',inline:'nearest'})}catch{}if(n==='dashboard')draw();if(n==='records')drawRecords();if(n==='history')drawHistory();if(n==='fast')globalThis.FastEntry?.refresh();if(n==='manage')globalThis.TicketMaintenance?.refresh();if(n==='reports')globalThis.TrackerReports?.refresh();if(n==='dropdowns')globalThis.DropdownManager?.refresh()}
 // Date-sorted event index for O(log E + K) period lookups on 2.5L+ history rows.
 let evIdxSrc=null,evIdx=[];
 function sortedEvents(){
@@ -173,7 +207,7 @@ function setup(){
     let label=k==='Ticket Number'?'Ticket number *':k==='Ticket Description'?'Ticket description *':k==='Brief Description'?'Brief description (optional)':k==='Pending With'?'Pending with':k;
     return `<div class="field ${longFields.has(k)?'wide':''}"><label for="${id}">${escape(label)}</label>${control}</div>`;
   }).join('');
-  $('f6').closest('.field').insertAdjacentHTML('afterend',`<div class="field wide assignment-box"><div class="assignment-heading"><div><h3>Module &amp; consultant assignments</h3><p class="muted">Add one module and one consultant per row. Maintain dropdown choices in Excel.</p></div><button type="button" id="addAssignment">+ Add assignment</button></div><div id="assignmentRows"></div><div id="assignmentReview" class="data-notice hidden"></div></div>`);
+  $('f6').closest('.field').insertAdjacentHTML('afterend',`<div class="field wide assignment-box"><div class="assignment-heading"><div><h3>Module &amp; consultant assignments</h3><p class="muted">Add one module and one consultant per row. Manage choices anytime in the Dropdown values tab.</p></div><button type="button" id="addAssignment">+ Add assignment</button></div><div id="assignmentRows"></div><div id="assignmentReview" class="data-notice hidden"></div></div>`);
   $(fieldId('Ticket Number')).closest('.field').insertAdjacentHTML('beforeend','<div id="duplicateAlert" class="duplicate-alert hidden"></div><button id="duplicateAction" type="button" class="secondary hidden">Open existing ticket</button>');
   $(fieldId('Ticket Number')).oninput=checkDuplicate;
   $(fieldId('Status')).onchange=()=>enforcePending(false);
@@ -198,10 +232,12 @@ function setup(){
   $('find').onchange=()=>loadTicket('change');
   $('switchGuardGo').onclick=()=>{const g=pendingSwitch;pendingSwitch=null;$('switchGuard').classList.add('hidden');ticketFormBaseline='';g?.proceed()};
   $('switchGuardStay').onclick=()=>{const g=pendingSwitch;pendingSwitch=null;$('switchGuard').classList.add('hidden');g?.revert?.()};
-  globalThis.EffortEditor?.mount({getData:()=>data,getStore:()=>storeApi,getActor:()=>$('actor').value,rowById,message,todayLocal,isAvailable:()=>readyForUse&&!refreshing&&!saving,setSaving:managementSaving,applyEffortResult,onClose:()=>{}});
+  globalThis.EffortEditor?.mount({getData:()=>data,getStore:()=>storeApi,getActor:()=>$('actor').value,rowById,eventsForEntry,eventById,eventsInRange,message,todayLocal,isAvailable:()=>readyForUse&&!refreshing&&!saving,setSaving:managementSaving,applyEffortResult,onClose:()=>{}});
   globalThis.FastEntry?.mount({getData:()=>data,getStore:()=>storeApi,getActor:()=>$('actor').value,getEffort:effortIndex,openEffort:id=>globalThis.EffortEditor?.open(id),applyBatchResult,message,dateMatch,todayLocal,isAvailable:()=>readyForUse&&!data.readOnly&&!refreshing&&!saving,setSaving:managementSaving,openManage:(id,ref,dirty)=>openManage(id,ref,dirty),openExisting:id=>{show('entry');edit(id)}});
   globalThis.TicketMaintenance?.mount({getData:()=>data,getStore:()=>storeApi,getActor:()=>$('actor').value,show,message,isAvailable:()=>readyForUse&&data.maintenanceAllowed!==false&&!refreshing&&!saving,setSaving:managementSaving,openTicket:id=>edit(id),refresh:()=>refresh(false,{allowDuringSave:true}),discardDraft:id=>{globalThis.FastEntry?.discardRow(id);if(editing===id)newEntry(false)}});
   globalThis.TrackerReports?.mount({getData:()=>data,getActor:()=>$('actor').value,rowById,todayLocal,exportFile:payload=>expandedToken&&expandedConnection?expandedConnection.exportFile(payload):exportFile(payload),canOpenWorkbook:()=>!!expandedToken||canCreateWorkbook()});
+  globalThis.DropdownManager?.mount({getData:()=>data,getStore:()=>storeApi,getActor:()=>$('actor').value,message,isAvailable:()=>readyForUse&&!data.readOnly&&!refreshing&&!saving,setSaving:managementSaving,applyDropdownResult});
+  globalThis.TableResizer?.install();
   globalThis.TrackerDropdowns?.install();
   $('entryForm').onsubmit=save;newEntry(false);
 }
@@ -254,9 +290,17 @@ function applyData(next){
   if(data.authenticated_user){$('actor').value=data.authenticated_user;$('actor').disabled=true;$('entryActor').value=data.authenticated_user;$('entryActor').disabled=true;identityLocked=true}
   if(!initialized){$('month').value=data.today.slice(0,7);$('from').value=data.today.slice(0,7)+'-01';$('to').value=data.today;$('activityDate').value=data.today;$('historyFrom').value=data.today.slice(0,7)+'-01';$('historyTo').value=data.today;$('f0').value=data.today;initialized=true}
   for(const id of ['person','recordPerson','historyPerson','effortAssignee'])options(id,data.people,id==='person'?'Select consultant':'All people');
-  const statuses=[...new Set([...listFor('Status'),...data.rows.map(r=>r.Status).filter(Boolean),'(Not recorded)'])];
+  const stMap=new Map(),modMap=new Map();
+  for(const s of listFor('Status'))if(s&&!stMap.has(norm(s)))stMap.set(norm(s),s);
+  for(const m of listFor('Module'))if(m&&!modMap.has(norm(m)))modMap.set(norm(m),m);
+  for(const r of data.rows){
+    if(r.Status&&!stMap.has(norm(r.Status)))stMap.set(norm(r.Status),r.Status);
+    for(const m of TrackerStore.modulesFor(r,''))if(m&&!modMap.has(norm(m)))modMap.set(norm(m),m);
+  }
+  stMap.set('(not recorded)','(Not recorded)');
+  const statuses=[...stMap.values()];
   selectChoices($('recordStatus'),statuses,'All statuses',$('recordStatus').value,false);selectChoices($('effortStatus'),statuses,'All statuses',$('effortStatus').value,false);
-  selectChoices($('effortModule'),[...listFor('Module'),...data.rows.flatMap(r=>TrackerStore.modulesFor(r,''))],'All modules',$('effortModule').value,false);
+  selectChoices($('effortModule'),[...modMap.values()],'All modules',$('effortModule').value,false);
   replaceOptions($('personList'),data.people.map(x=>`<option value="${escape(x)}"></option>`).join(''));
   // Ticket picker options come from memory; no DOM node per ticket.
   {const rows=data.rows;let cache=null;$('entryList').trackerSource=()=>cache||(cache=rows.map(r=>{const v=labelFor(r);return {value:v,label:v,disabled:false}}))}
@@ -264,7 +308,7 @@ function applyData(next){
   $('refreshed').textContent='Updated '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
   if(tab==='dashboard')draw();if(tab==='records')drawRecords();if(tab==='history')drawHistory();
   if(editing){let r=rowById(editing);if(r)renderTicketSummary(r);if(r&&(r.revision!==revision||r.assignment_revision!==assignmentRevision)){$('editWarning').textContent='Ticket details have changed in Excel. Load again before changing status or ticket details.';$('editWarning').classList.remove('hidden')}renderEntryEvents();renderTicketEffort()}
-  if(tab==='fast')globalThis.FastEntry?.refresh();if(tab==='manage')globalThis.TicketMaintenance?.refresh();if(tab==='reports')globalThis.TrackerReports?.refresh();
+  if(tab==='fast')globalThis.FastEntry?.refresh();if(tab==='manage')globalThis.TicketMaintenance?.refresh();if(tab==='reports')globalThis.TrackerReports?.refresh();if(tab==='dropdowns')globalThis.DropdownManager?.refresh();
   if(readyForUse)$('saveBtn').disabled=Boolean(data.readOnly)||saving;
 }
 async function refresh(manual=false,{allowDuringSave=false}={}){
@@ -277,7 +321,7 @@ async function refresh(manual=false,{allowDuringSave=false}={}){
     if(!manual&&next.fingerprint&&next.fingerprint===data.fingerprint){$('refreshed').textContent='Checked '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});return true}
     applyData(next);if(manual)message('Tracker refreshed');return true}
   catch(e){lastReadError=e.message||String(e);if(manual||!initialized)message(lastReadError,true);return false}
-  finally{refreshing=false;if(tab==='fast')globalThis.FastEntry?.refresh();if(tab==='manage')globalThis.TicketMaintenance?.refresh()}
+  finally{refreshing=false;if(tab==='fast')globalThis.FastEntry?.refresh();if(tab==='manage')globalThis.TicketMaintenance?.refresh();if(tab==='dropdowns')globalThis.DropdownManager?.refresh()}
 }
 function maintenanceCache(rows,events){
   const counts=new Map();for(const e of events)counts.set(e.entry_id,(counts.get(e.entry_id)||0)+1);
@@ -307,7 +351,19 @@ function applyBatchResult(result){
   const map=new Map(data.rows.map(r=>[r['Entry ID'],r]));
   for(const r of result.rows)map.set(r['Entry ID'],r);
   const byLog=new Map(data.events.slice().reverse().map(e=>[e.id,e]));for(const e of result.events||[])byLog.set(e.id,e);
-  applyData({...data,...TrackerStore.choices([...map.values()],[...byLog.values()],data.options),maintenanceRows:maintenanceCache([...map.values()],[...byLog.values()])});
+  applyData({...data,...TrackerStore.choices([...map.values()],[...byLog.values()],data.dropdownLists||data.options),maintenanceRows:maintenanceCache([...map.values()],[...byLog.values()])});
+}
+function applyDropdownResult(result){
+  if(!result?.ok||!result.lists)throw Error('Dropdown Values save could not be verified.');
+  const lists=result.lists;
+  const people=new Map();
+  for(const r of data.rows)for(const p of r.assignments||TrackerStore.legacyPairs(r))if(p.person&&!people.has(norm(p.person)))people.set(norm(p.person),p.person);
+  for(const e of data.events)if(e.actor&&!people.has(norm(e.actor)))people.set(norm(e.actor),e.actor);
+  for(const n of lists['Assigned To']||[])if(n&&!people.has(norm(n)))people.set(norm(n),n);
+  const options={};for(const k of TrackerStore.DH)options[k]=(lists[k]||[]).slice();
+  options.Type=TrackerStore.TYPES.slice();
+  const cleanNotice=data.notice&&/Dropdown Values sheet missing/i.test(data.notice)?'':data.notice;
+  applyData({...data,options,dropdownLists:lists,dropdownRevision:result.dropdownRevision,dropdownMissing:false,notice:cleanNotice,people:[...people.values()].sort((a,b)=>a.localeCompare(b))});
 }
 function addAssignment(pair={}){
   const row=document.createElement('div');row.className='assignment-row';
@@ -447,8 +503,9 @@ function bounds(){let p=$('period').value;if(p==='all')return ['', ''];if(p==='r
 function inRange(v,b){return !!v&&(!b[0]||v>=b[0])&&(!b[1]||v<=b[1])}function dateMatch(r,type,b){let d=r[type+' Date'],m=monthKey(r[type+' Month']);if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d)))return inRange(d,b);if(m){let [y,n]=m.split('-').map(Number),last=m+'-'+new Date(y,n,0).getDate();return (!b[0]||last>=b[0])&&(!b[1]||m+'-01'<=b[1])}return !b[0]&&!b[1]&&type==='Created'}
 const formatHours=n=>Number(n.toFixed(2)).toLocaleString('en-US',{maximumFractionDigits:2});
 const PALETTE=['#2463eb','#0d9488','#7c3aed','#d97706','#0284c7','#16a34a','#e11d48','#4f46e5','#ca8a04','#475569'];
+const RING_PALETTE=['#f43f5e','#10b981','#0ea5e9','#8b5cf6','#f59e0b','#2563eb','#14b8a6','#ec4899'];
 const MONTHS_SHORT=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-let dashState=null,dynCfg={dim:'consultant',metric:'hours',viz:'bars'},perfSort={col:8,dir:-1},wbMode='effort';
+let dashState=null,dynCfg={dim:'consultant',metric:'hours',viz:'bars',donutStyle:'rings'},perfSort={col:8,dir:-1},wbMode='effort';
 
 function setupDashboardControls(){
   $('quickPeriods').onclick=e=>{
@@ -596,7 +653,7 @@ function renderDynamicChart(){
         :ser.splitOpen?`<div class="dyn-track"><i style="width:${100*Math.max(0,x.v-x.v2)/max}%;background:#2463eb"></i><i style="width:${100*x.v2/max}%;background:#f59e0b"></i></div>`
         :`<div class="dyn-track"><i style="width:${100*x.v/max}%;background:${dynCfg.metric==='hours'?'#0d9488':PALETTE[i%PALETTE.length]};border-radius:999px"></i></div>`;
       const val=ser.dual?`${x.v} / <span style="color:#15803d">${x.v2}</span>`:ser.splitOpen?`${x.v}<small>(${x.v2} client)</small>`:`${escape(fmtV(x.v))}${pct?`<small>${pct}</small>`:''}`;
-      return `<div class="dyn-row" data-didx="${i}" title="${escape(x.label)}: ${escape(fmtV(x.v))}${ser.dual?' · '+ser.s2+': '+fmtV(x.v2):''}"><span class="dyn-lbl">${escape(x.label)}</span>${bar}<span class="dyn-val">${val}</span></div>`;
+      return `<div class="dyn-row" data-didx="${i}" style="animation-delay:${Math.min(i*22,220)}ms" title="${escape(x.label)}: ${escape(fmtV(x.v))}${ser.dual?' · '+ser.s2+': '+fmtV(x.v2):''}"><span class="dyn-lbl">${escape(x.label)}</span>${bar}<span class="dyn-val">${val}</span></div>`;
     }).join('')}</div>`;
     bindChartDrill(stage,list);return;
   }
@@ -611,27 +668,58 @@ function renderDynamicChart(){
     const skip=Math.ceil(n/12);
     let pts=[];
     const bars=list.map((x,i)=>{
-      const cx=padL+step*i+step/2,y1=yOf(x.v),h1=Math.max(x.v>0?2:0,padT+plotH-y1);
+      const cx=padL+step*i+step/2,y1=yOf(x.v),h1=Math.max(x.v>0?2:0,padT+plotH-y1),delay=`${Math.min(i*18,220)}ms`;
       pts.push(`${cx.toFixed(1)},${y1.toFixed(1)}`);
       const lbl=i%skip===0||i===n-1?`<text x="${cx}" y="${H-padB+15}" text-anchor="middle" font-size="10" fill="#475569">${escape(x.label.length>11?x.label.slice(0,10)+'…':x.label)}</text>`:'';
       if(ser.dual){
         const y2=yOf(x.v2),h2=Math.max(x.v2>0?2:0,padT+plotH-y2);
-        return `<g class="bar-hit" data-didx="${i}"><title>${escape(x.label)} — ${ser.s1}: ${fmtV(x.v)}, ${ser.s2}: ${fmtV(x.v2)}</title><rect x="${cx-bw-1}" y="${y1}" width="${bw}" height="${h1}" rx="3" fill="#2463eb"/><rect x="${cx+1}" y="${y2}" width="${bw}" height="${h2}" rx="3" fill="#16a34a"/>${lbl}</g>`;
+        return `<g class="bar-hit" data-didx="${i}"><title>${escape(x.label)} — ${ser.s1}: ${fmtV(x.v)}, ${ser.s2}: ${fmtV(x.v2)}</title><rect class="col-bar" style="animation-delay:${delay}" x="${cx-bw-1}" y="${y1}" width="${bw}" height="${h1}" rx="3" fill="#2463eb"/><rect class="col-bar" style="animation-delay:${delay}" x="${cx+1}" y="${y2}" width="${bw}" height="${h2}" rx="3" fill="#16a34a"/>${lbl}</g>`;
       }
       const color=dynCfg.metric==='hours'?'#0d9488':'#2463eb';
-      return `<g class="bar-hit" data-didx="${i}"><title>${escape(x.label)}: ${fmtV(x.v)}</title><rect x="${cx-bw/2}" y="${y1}" width="${bw}" height="${h1}" rx="3.5" fill="${color}"/>${n<=14&&x.v>0?`<text x="${cx}" y="${Math.max(11,y1-4)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1e3a5f">${escape(ser.unit==='h'?Number(x.v.toFixed(1)):x.v)}</text>`:''}${lbl}</g>`;
+      return `<g class="bar-hit" data-didx="${i}"><title>${escape(x.label)}: ${fmtV(x.v)}</title><rect class="col-bar" style="animation-delay:${delay}" x="${cx-bw/2}" y="${y1}" width="${bw}" height="${h1}" rx="3.5" fill="${color}"/>${n<=14&&x.v>0?`<text class="col-lbl" style="animation-delay:${delay}" x="${cx}" y="${Math.max(11,y1-4)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1e3a5f">${escape(ser.unit==='h'?Number(x.v.toFixed(1)):x.v)}</text>`:''}${lbl}</g>`;
     }).join('');
     const trendLine=ser.isTrend&&!ser.dual&&pts.length>1?`<polyline fill="none" stroke="#0f2744" stroke-opacity=".35" stroke-width="1.75" points="${pts.join(' ')}"/>`:'';
     const avgLine=avg>0?`<line x1="${padL}" y1="${avgY}" x2="${W-padR}" y2="${avgY}" stroke="#94a3b8" stroke-dasharray="3 3" stroke-width="1"/>`:'';
     stage.innerHTML=`<svg class="svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escape($('dynTitle').textContent)}">${grids}${avgLine}${bars}${trendLine}</svg>`;
     bindChartDrill(stage,list);return;
   }
-  // Donut chart
+  // Apple Watch Concentric Activity Rings ("circle inside circle") + Classic Donut sub-mode
   const positive=items.filter(x=>x.v>0);
   const top=positive.slice(0,8);if(positive.length>8)top.push({key:'Other',label:`Other (${positive.length-8})`,v:Number(positive.slice(8).reduce((s,x)=>s+x.v,0).toFixed(2))});
-  const sum=top.reduce((s,x)=>s+x.v,0)||1,R=62,C=2*Math.PI*R;let acc=0;
-  const arcs=top.map((x,i)=>{const frac=x.v/sum,len=frac*C,off=-acc*C;acc+=frac;return `<circle class="bar-hit" data-didx="${i}" cx="82" cy="82" r="${R}" fill="none" stroke="${PALETTE[i%PALETTE.length]}" stroke-width="22" stroke-dasharray="${Math.max(0,len-1.5)} ${C}" stroke-dashoffset="${off}" transform="rotate(-90 82 82)"><title>${escape(x.label)}: ${fmtV(x.v)} (${Math.round(frac*100)}%)</title></circle>`}).join('');
-  stage.innerHTML=`<div class="donut-wrap"><svg width="164" height="164" viewBox="0 0 164 164" role="img" aria-label="Distribution chart"><circle cx="82" cy="82" r="${R}" fill="none" stroke="#edf2f8" stroke-width="22"/>${arcs}<text x="82" y="79" text-anchor="middle" font-size="18" font-weight="800" fill="#0f243d">${escape(ser.unit==='h'?formatHours(total):String(total))}</text><text x="82" y="96" text-anchor="middle" font-size="10.5" fill="#64748b">${ser.unit==='h'?'total hours':'total'}</text></svg><div class="donut-leg">${top.map((x,i)=>`<div class="donut-item" data-didx="${i}"><span><i class="Swatch" style="background:${PALETTE[i%PALETTE.length]}"></i><strong>${escape(x.label)}</strong></span><span><strong>${escape(fmtV(x.v))}</strong> <small class="muted">(${Math.round(100*x.v/sum)}%)</small></span></div>`).join('')}</div></div>`;
+  const sum=top.reduce((s,x)=>s+x.v,0)||1;
+  const isRings=dynCfg.donutStyle!=='classic';
+  const modeToggle=`<div class="donut-head"><span class="muted" style="font-size:11.2px;font-weight:650">${isRings?`Concentric activity rings (top ${Math.min(5,top.length)})`:'Segmented distribution ring'}</span><div class="donut-sub-mode" role="group" aria-label="Donut style"><button type="button" data-dstyle="rings" class="${isRings?'on':''}">Rings</button><button type="button" data-dstyle="classic" class="${!isRings?'on':''}">Classic</button></div></div>`;
+
+  if(isRings){
+    const rings=top.slice(0,5),rc=rings.length;
+    const outerR=rc<=3?86:rc===4?88:90,gap=rc<=3?18:rc===4?15.5:13.2,sw=rc<=3?13.5:rc===4?11.2:9.8;
+    const maxV=Math.max(1,...rings.map(x=>x.v));
+    const tracks=rings.map((x,i)=>{const r=outerR-i*gap,col=RING_PALETTE[i%RING_PALETTE.length];return `<circle cx="103" cy="103" r="${r}" fill="none" stroke="${col}" stroke-opacity=".14" stroke-width="${sw}"/>`}).join('');
+    const arcs=rings.map((x,i)=>{
+      const r=outerR-i*gap,C=2*Math.PI*r,col=RING_PALETTE[i%RING_PALETTE.length];
+      const sweep=rc===1?.998:Math.max(.08,Math.min(.92,(x.v/maxV)*.90));
+      const off=C*(1-sweep);
+      return `<circle class="bar-hit watch-ring" data-didx="${i}" cx="103" cy="103" r="${r}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${C.toFixed(2)}" style="--ring-c:${C.toFixed(2)};--ring-off:${off.toFixed(2)};--ring-glow:${col}88;animation-delay:${i*55}ms" transform="rotate(-90 103 103)"><title>${escape(x.label)}: ${fmtV(x.v)} (${Math.round(100*x.v/sum)}% of total)</title></circle><circle cx="103" cy="${(103-r).toFixed(1)}" r="${Math.max(1.8,sw*.19).toFixed(1)}" fill="#fff" fill-opacity=".9" pointer-events="none"/>`;
+    }).join('');
+    stage.innerHTML=`<div class="donut-wrap" id="watchDonutWrap"><svg class="watch-svg" width="206" height="206" viewBox="0 0 206 206" role="img" aria-label="Concentric activity rings">${tracks}${arcs}<text x="103" y="100" text-anchor="middle" font-size="${rc>=5?'14.5':'17'}" font-weight="800" fill="#0f243d">${escape(ser.unit==='h'?formatHours(total):String(total))}</text><text x="103" y="115" text-anchor="middle" font-size="10" font-weight="600" fill="#64748b">${ser.unit==='h'?'total hrs':'total'}</text></svg><div>${modeToggle}<div class="donut-leg">${top.map((x,i)=>{const col=RING_PALETTE[i%RING_PALETTE.length];return `<div class="donut-item" data-didx="${i}" style="animation:flowUp .22s var(--ease-out) ${i*24}ms both"><span style="display:inline-flex;align-items:center;min-width:0"><i class="${i<5?'ring-pill':'Swatch'}" style="${i<5?`--rc:${col}`:`background:${col}`}"></i><strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escape(x.label)}</strong></span><span><strong>${escape(fmtV(x.v))}</strong> <small class="muted">(${Math.round(100*x.v/sum)}%)</small></span></div>`}).join('')}</div></div></div>`;
+  }else{
+    const R=70,C=2*Math.PI*R;let acc=0;
+    const arcs=top.map((x,i)=>{const frac=x.v/sum,len=Math.max(0,frac*C-1.5),off=-acc*C,col=PALETTE[i%PALETTE.length];acc+=frac;return `<circle class="bar-hit watch-ring" data-didx="${i}" cx="103" cy="103" r="${R}" fill="none" stroke="${col}" stroke-width="24" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" style="--ring-c:${C.toFixed(2)};--ring-off:${off.toFixed(2)};--ring-glow:${col}66;animation-delay:${i*35}ms" transform="rotate(-90 103 103)"><title>${escape(x.label)}: ${fmtV(x.v)} (${Math.round(frac*100)}%)</title></circle>`}).join('');
+    stage.innerHTML=`<div class="donut-wrap" id="watchDonutWrap"><svg class="watch-svg" width="206" height="206" viewBox="0 0 206 206" role="img" aria-label="Distribution chart"><circle cx="103" cy="103" r="${R}" fill="none" stroke="#edf2f8" stroke-width="24"/>${arcs}<text x="103" y="100" text-anchor="middle" font-size="18" font-weight="800" fill="#0f243d">${escape(ser.unit==='h'?formatHours(total):String(total))}</text><text x="103" y="117" text-anchor="middle" font-size="10.5" fill="#64748b">${ser.unit==='h'?'total hours':'total'}</text></svg><div>${modeToggle}<div class="donut-leg">${top.map((x,i)=>`<div class="donut-item" data-didx="${i}"><span><i class="Swatch" style="background:${PALETTE[i%PALETTE.length]}"></i><strong>${escape(x.label)}</strong></span><span><strong>${escape(fmtV(x.v))}</strong> <small class="muted">(${Math.round(100*x.v/sum)}%)</small></span></div>`).join('')}</div></div></div>`;
+  }
+  stage.querySelectorAll('[data-dstyle]').forEach(b=>b.onclick=()=>{dynCfg.donutStyle=b.dataset.dstyle;renderDynamicChart()});
+  const wrap=$('watchDonutWrap');
+  if(wrap){
+    const focusIdx=idx=>{
+      wrap.classList.toggle('has-hover',idx!==null);
+      wrap.querySelectorAll('.watch-ring').forEach(c=>c.classList.toggle('is-focus',Number(c.dataset.didx)===idx));
+      wrap.querySelectorAll('.donut-item').forEach(c=>c.classList.toggle('is-focus',Number(c.dataset.didx)===idx));
+    };
+    wrap.querySelectorAll('[data-didx]').forEach(el=>{
+      const idx=Number(el.dataset.didx);
+      if(idx<5||!isRings){el.onmouseenter=()=>focusIdx(idx);el.onmouseleave=()=>focusIdx(null)}
+    });
+  }
   bindChartDrill(stage,top);
 }
 function bindChartDrill(container,list){
@@ -657,13 +745,14 @@ function renderScorecard(){
   const heads=[['Consultant',0],['Assigned created',1],['Assigned resolved',2],['Open now',3],['Client wait',4],['Status missing',5],['Worked on',6],['Updates',7],['Hours logged',8]];
   const tot=rows.reduce((t,r)=>({c:t.c+r.created,r:t.r+r.resolved,o:t.o+r.open,cl:t.cl+r.client,u:t.u+r.unknown,w:t.w+r.worked,up:t.up+r.updates,h:t.h+r.hours}),{c:0,r:0,o:0,cl:0,u:0,w:0,up:0,h:0});
   $('performance').innerHTML=rows.length?`<table class="perf-table"><thead><tr>${heads.map(([lbl,i])=>`<th data-psort="${i}">${escape(lbl)}${perfSort.col===i?(perfSort.dir<0?' ↓':' ↑'):''}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><td><button type="button" class="secondary" data-pfocus="${escape(r.name)}" style="padding:3px 9px 3px 4px;background:transparent;border-color:transparent;font-weight:700;color:#14325c"><span class="avatar">${escape(initials(r.name))}</span>${escape(r.name)}</button></td><td>${r.created}</td><td>${r.resolved?`<span class="pill done">${r.resolved}</span>`:'0'}</td><td><div class="cell-bar"><strong>${r.open}</strong>${r.open?`<i style="width:${Math.round(44*r.open/maxO)}px;background:#2463eb"></i>`:''}</div></td><td>${r.client?`<span class="pill client">${r.client}</span>`:'0'}</td><td>${r.unknown?`<span class="pill unknown">${r.unknown}</span>`:'<span class="muted">0</span>'}</td><td>${r.worked}</td><td>${r.updates}</td><td>${r.logged?`<div class="cell-bar"><strong>${escape(formatHours(r.hours))} h</strong><i style="width:${Math.round(54*r.hours/maxH)}px"></i></div>`:'<span class="muted">—</span>'}</td></tr>`).join('')}${rows.length>1?`<tr class="perf-tot"><td>Team sum (${rows.length} consultants)</td><td>${tot.c}</td><td>${tot.r}</td><td>${tot.o}</td><td>${tot.cl}</td><td>${tot.u}</td><td>${report.tickets.size} unique</td><td>${ dashState.ev.length }</td><td>${report.logged?escape(formatHours(report.hours))+' h':'—'}</td></tr>`:''}</tbody></table>`:'<p class="empty">No consultant records found.</p>';
-  $('performance').querySelectorAll('[data-psort]').forEach(th=>th.onclick=()=>{const c=Number(th.dataset.psort);if(perfSort.col===c)perfSort.dir*=-1;else{perfSort.col=c;perfSort.dir=c===0?1:-1}renderScorecard()});
+  $('performance').querySelectorAll('[data-psort]').forEach(th=>th.onclick=e=>{if(e.target.closest('.col-resizer'))return;const c=Number(th.dataset.psort);if(perfSort.col===c)perfSort.dir*=-1;else{perfSort.col=c;perfSort.dir=c===0?1:-1}renderScorecard()});
   $('performance').querySelectorAll('[data-pfocus]').forEach(btn=>btn.onclick=()=>{
     const who=btn.dataset.pfocus;
     if($('perspective').value==='consultant'&&norm($('person').value)===norm(who)){$('perspective').value='team'}
     else{$('perspective').value='consultant';$('person').value=who}
     effortPage=0;draw();
   });
+  if(rows.length)globalThis.TableResizer?.enhance('performance','performanceTable',{defaults:[185,118,122,105,98,108,98,90,145]});
 }
 
 function draw(){
@@ -756,6 +845,7 @@ function draw(){
   $('attnBadge').textContent=String(open.length);
   $('attention').innerHTML=(sorted.length>ATTN?`<p class="muted" style="padding:8px 10px 0">Showing the ${ATTN} oldest of ${sorted.length} open items. Use Tickets &amp; activities to filter the rest.</p>`:'')+recordTable(sorted.slice(0,ATTN),['Ticket Number','Ticket Description','assignments','Status','Pending With','client_age_days']);
   bindEdit('attention');
+  if(sorted.length)globalThis.TableResizer?.enhance('attention','attentionTable',{defaults:[130,255,220,115,125,135,178]});
   setWorkbench(wbMode);
 }
 function pager(id,total,page,onChange){
@@ -795,6 +885,7 @@ function drawTicketEffort(rs,report,b,person){
     return `<tr><td class="ticket-ref">${escape(r?.['Ticket Number']||'Not recorded')}<div class="muted">${escape(id)}</div></td><td class="desc">${escape(r?([r['Ticket Description'],r['Brief Description']].filter(Boolean).join('\n')||'No description'):'History only — ticket missing from Tracker')}</td><td>${assignmentHtml(r)}</td><td>${escape(r?.Status||'Not recorded')}</td><td>${t?.updates||0}</td><td class="hours-total">${t?.logged?escape(formatHours(t.hours))+' h':'—'}</td><td class="effort-cell">${people.length?people.map(a=>`<span><strong>${escape(a.name)}</strong> · ${a.logged?escape(formatHours(a.hours))+' h':'No hours'} (${a.updates} update${a.updates===1?'':'s'})</span>`).join(''):'<span class="muted">No updates in period</span>'}</td><td>${r?`<button data-edit="${escape(id)}">Log work</button>`:''}</td></tr>`;
   }).join('')}</tbody></table>`:'<p class="empty">No matching tickets for this selection.</p>';
   bindEdit('ticketEffort');
+  if(items.length)globalThis.TableResizer?.enhance('ticketEffort','ticketEffortTable',{defaults:[135,255,220,115,85,115,235,105]});
 }
 function table(cols,rows){return rows.length?`<table><thead><tr>${cols.map(v=>`<th>${escape(v)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(v=>`<td>${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'<p class="empty">No matching records.</p>'}function recordTable(rs,cols){return rs.length?`<table><thead><tr>${cols.map(x=>`<th>${escape(x==='client_age_days'?'Client ageing (days)':x==='pending_side'?'Pending side':x==='assignments'?'Module & consultant assignments':x)}</th>`).join('')}<th>Action</th></tr></thead><tbody>${rs.map(r=>`<tr>${cols.map(k=>`<td class="${['Brief Description','Ticket Description'].includes(k)?'desc':''}">${k==='assignments'?assignmentHtml(r):k==='Ticket Number'?`<span class="ticket-ref">${escape(r[k]||'Not recorded')}</span>`:k==='Status'?`<span class="pill ${r.state==='Done'?'done':r.state==='Unknown'?'unknown':''}">${escape(String(r[k]||'Not recorded').trim())}</span>`:k==='Pending With'?`<span class="pill ${r.pending_side==='Client'?'client':r.pending_side==='Consultant'?'consultant':''}">${escape(r[k]||'Not specified')}</span>`:k==='client_age_days'&&(Number(r[k])||0)>0?`<span class="pill ${Number(r[k])>=14?'unknown':'client'}">${escape(r[k])} d</span>`:escape(r[k]??'')}</td>`).join('')}<td><div class="toolbar"><button data-edit="${escape(r['Entry ID'])}">Log work</button><button type="button" class="secondary manage-action" data-manage="${escape(r['Entry ID'])}">Remove / merge</button></div></td></tr>`).join('')}</tbody></table>`:'<p class="empty">No matching records.</p>'}function bindEdit(id){$(id).querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(b.dataset.edit));$(id).querySelectorAll('[data-manage]').forEach(b=>b.onclick=()=>openManage(b.dataset.manage))}
 function drawRecords(){
@@ -808,13 +899,14 @@ function drawRecords(){
   $('recordCount').textContent=`${rs.length} of ${data.rows.length} unique active tickets · current status and pending owner`;
   recordPage=pager('recordPager',rs.length,recordPage,n=>{recordPage=n;drawRecords()});
   $('recordsTable').innerHTML=recordTable(rs.slice(recordPage*pageSize,(recordPage+1)*pageSize),['Ticket Number','Ticket Description','Type','Created Date','assignments','Status','Pending With','Ageing (Days)','Entry ID']);bindEdit('recordsTable');
+  if(rs.length)globalThis.TableResizer?.enhance('recordsTable','recordsTable',{defaults:[130,255,108,112,225,118,125,105,102,178]});
 }
 function visibleChanges(e){return Object.entries(e.changes||{}).filter(([k])=>!['Comments / Progress','Defferred Justification','Deferred Justification','Sr. No'].includes(k))}
-function eventHtml(es){return es.length?es.map(e=>{const r=rowById(e.entry_id);return `<div class="event"><div class="inline"><strong>${escape(e.activity_date)} · ${escape(e.actor)}</strong><span class="pill">${escape(e.action==='add'?'New':'Update')}</span>${r?`<button type="button" class="secondary" data-edit="${escape(e.entry_id)}">${escape(r['Ticket Number']||e.entry_id)}</button>`:`<span class="pill unknown">${escape(e.entry_id)} · history only</span>`}${e.hours!==null?`<span class="muted">${escape(e.hours)} h</span>`:''}</div><p>${escape(e.note||'No note')}</p><p class="muted">Status: ${escape(e.status||'Not recorded')} · Pending: ${escape(e.pending||'Not specified')} · Saved ${escape(e.saved_at)}</p><details><summary>Changed fields (${visibleChanges(e).length})</summary>${visibleChanges(e).map(([k,v])=>`<p><strong>${escape(k)}:</strong> ${escape(v[0]||'—')} → ${escape(v[1]||'—')}</p>`).join('')}</details></div>`}).join(''):'<p class="empty">No daily updates logged yet.</p>'}function renderEntryEvents(){$('entryEvents').innerHTML=eventHtml(data.events.filter(e=>e.entry_id===editing));bindEdit('entryEvents')}function drawHistory(){let p=$('historyPerson').value,q=norm($('historySearch').value),b=[$('historyFrom').value,$('historyTo').value];const base=eventsInRange(b,p,true),list=q?base.filter(e=>eventText(e).includes(q)):base;historyPage=pager('historyPager',list.length,historyPage,n=>{historyPage=n;drawHistory();$('historyList').scrollIntoView({block:'start'})});$('historyList').innerHTML=eventHtml(list.slice(historyPage*pageSize,(historyPage+1)*pageSize));bindEdit('historyList')}
+function eventHtml(es){return es.length?es.map(e=>{const r=rowById(e.entry_id);return `<div class="event"><div class="inline"><strong>${escape(e.activity_date)} · ${escape(e.actor)}</strong><span class="pill">${escape(e.action==='add'?'New':'Update')}</span>${r?`<button type="button" class="secondary" data-edit="${escape(e.entry_id)}">${escape(r['Ticket Number']||e.entry_id)}</button>`:`<span class="pill unknown">${escape(e.entry_id)} · history only</span>`}${e.hours!==null?`<span class="muted">${escape(e.hours)} h</span>`:''}</div><p>${escape(e.note||'No note')}</p><p class="muted">Status: ${escape(e.status||'Not recorded')} · Pending: ${escape(e.pending||'Not specified')} · Saved ${escape(e.saved_at)}</p><details><summary>Changed fields (${visibleChanges(e).length})</summary>${visibleChanges(e).map(([k,v])=>`<p><strong>${escape(k)}:</strong> ${escape(v[0]||'—')} → ${escape(v[1]||'—')}</p>`).join('')}</details></div>`}).join(''):'<p class="empty">No daily updates logged yet.</p>'}function renderEntryEvents(){$('entryEvents').innerHTML=eventHtml(eventsForEntry(editing));bindEdit('entryEvents')}function drawHistory(){let p=$('historyPerson').value,q=norm($('historySearch').value),b=[$('historyFrom').value,$('historyTo').value];const base=eventsInRange(b,p,true),list=q?base.filter(e=>eventText(e).includes(q)):base;historyPage=pager('historyPager',list.length,historyPage,n=>{historyPage=n;drawHistory();$('historyList').scrollIntoView({block:'start'})});$('historyList').innerHTML=eventHtml(list.slice(historyPage*pageSize,(historyPage+1)*pageSize));bindEdit('historyList')}
 function getPreferences(){return {actor:$('actor').value,aliases:$('clientAliases').value,tab,view:Object.fromEntries(['perspective','person','period','month','from','to','effortFilter','effortSearch','effortStatus','effortModule','effortAssignee','effortPending','effortSort','recordPerson','recordStatus','recordPending','recordBasis','recordFrom','recordTo','search','historyFrom','historyTo','historyPerson','historySearch'].map(k=>[k,$(k).value]))}}
 function applyPreferences(p){if(!p||typeof p!=='object')return;$('actor').value=p.actor||'';$('entryActor').value=$('actor').value;$('clientAliases').value=p.aliases||'';try{localStorage.setItem('trackerActor',$('actor').value);localStorage.setItem('trackerClientAliases',$('clientAliases').value)}catch{}}
 function setAvailable(available){
-  readyForUse=available;$('saveBtn').disabled=!available||Boolean(data.readOnly);$('refresh').disabled=!available;$('expandView').disabled=!available;if(tab==='fast')globalThis.FastEntry?.refresh();if(tab==='manage')globalThis.TicketMaintenance?.refresh();
+  readyForUse=available;$('saveBtn').disabled=!available||Boolean(data.readOnly);$('refresh').disabled=!available;$('expandView').disabled=!available;if(tab==='fast')globalThis.FastEntry?.refresh();if(tab==='manage')globalThis.TicketMaintenance?.refresh();if(tab==='dropdowns')globalThis.DropdownManager?.refresh();
 }
 function startupState(title,hint='',retry=false,reload=false){
   $('startupPanel').classList.remove('hidden');$('startupStatus').textContent=title;$('startupHint').textContent=hint;
@@ -823,13 +915,13 @@ function startupState(title,hint='',retry=false,reload=false){
 function standalone(){
   setAvailable(false);startupState('Open Activity Tracker from Excel','Open your shared Excel workbook, then select Activity Tracker on the Home ribbon.');
   document.querySelector('.identity')?.classList.add('hidden');document.querySelector('.nav')?.classList.add('hidden');document.querySelector('main > details')?.classList.add('hidden');
-  for(const k of ['dashboard','records','entry','fast','manage','history','reports'])$(k).classList.add('hidden');
+  for(const k of ['dashboard','records','entry','fast','manage','history','reports','dropdowns'])$(k).classList.add('hidden');
 }
 function startTimer(){
   if(refreshTimer!==null)return;
   // Every 30 s for normal workbooks; large workbooks wait ~10x their own read time.
   let last=Date.now();
-  refreshTimer=setInterval(()=>{const wait=Math.max(30000,Math.min(600000,lastReadMs*10));if(Date.now()-last<wait)return;if(readyForUse&&!saving&&!refreshing&&!expandedHost?.active()&&document.visibilityState!=='hidden'&&!globalThis.FastEntry?.editing?.()&&!globalThis.EffortEditor?.isOpen?.()){last=Date.now();refresh()}},5000);
+  refreshTimer=setInterval(()=>{const wait=Math.max(30000,Math.min(600000,lastReadMs*10));if(Date.now()-last<wait)return;if(readyForUse&&!saving&&!refreshing&&!expandedHost?.active()&&document.visibilityState!=='hidden'&&!globalThis.FastEntry?.editing?.()&&!globalThis.EffortEditor?.isOpen?.()&&!document.activeElement?.closest?.('#dropdowns')){last=Date.now();refresh()}},5000);
 }
 let startupBusy=false,officeReadyPromise=null,expandedConnection=null,expandedConnected=false,initialView=null;
 function getOfficeReady(){
@@ -854,7 +946,7 @@ function installHost(){
     onClose:()=>{setAvailable(true);refresh(true);},
     onError:e=>message(e,true)});
   $('expandView').classList.remove('hidden');
-  $('expandView').onclick=()=>{if(refreshing||saving||!readyForUse)return message('Wait for the current workbook operation to finish, then expand.',true);if(tab==='entry')return message('Save or cancel your current activity form, then select Expand view. You can add or edit activities in the expanded window.',true);if(globalThis.FastEntry?.dirty())return message('Save or discard the Fast Entry changes before expanding.',true);expandedHost.open()};
+  $('expandView').onclick=()=>{if(refreshing||saving||!readyForUse)return message('Wait for the current workbook operation to finish, then expand.',true);if(tab==='entry')return message('Save or cancel your current activity form, then select Expand view. You can add or edit activities in the expanded window.',true);if(globalThis.FastEntry?.dirty())return message('Save or discard the Fast Entry changes before expanding.',true);if(globalThis.DropdownManager?.dirty())return message('Save or discard the Dropdown Values changes before expanding.',true);expandedHost.open()};
 }
 async function boot(){
   if(startupBusy||readyForUse)return;
@@ -867,14 +959,14 @@ async function boot(){
     if(expandedToken){
       if(!expandedConnection){
         expandedConnection=ExpandedTracker.createClient({office:Office,location,token:expandedToken,getPreferences});storeApi=expandedConnection;
-        $('closeView').classList.remove('hidden');$('closeView').onclick=()=>{if(saving)return message('Wait for the save to finish before returning to Excel.',true);if(globalThis.FastEntry?.dirty())return message('Save or discard the Fast Entry changes before returning to Excel.',true);try{expandedConnection.close()}catch(e){message(e.message,true)}};
+        $('closeView').classList.remove('hidden');$('closeView').onclick=()=>{if(saving)return message('Wait for the save to finish before returning to Excel.',true);if(globalThis.FastEntry?.dirty())return message('Save or discard the Fast Entry changes before returning to Excel.',true);if(globalThis.DropdownManager?.dirty())return message('Save or discard the Dropdown Values changes before returning to Excel.',true);try{expandedConnection.close()}catch(e){message(e.message,true)}};
       }
       if(!expandedConnected){initialView=await expandedConnection.connect();expandedConnected=true;applyPreferences(initialView)}
     }else installHost();
     if(!await refresh(true))throw Error(lastReadError||'Could not read the Tracker. Retry the connection.');
     if(expandedToken&&initialView){
       if(initialView.view)for(const k of Object.keys(getPreferences().view))if(typeof initialView.view[k]==='string')$(k).value=initialView.view[k];
-      show(['dashboard','records','fast','manage','history','reports'].includes(initialView.tab)?initialView.tab:'dashboard');initialView=null;
+      show(['dashboard','records','fast','manage','history','reports','dropdowns'].includes(initialView.tab)?initialView.tab:'dashboard');initialView=null;
     }
     setAvailable(true);$('startupPanel').classList.add('hidden');startTimer();
   }catch(e){

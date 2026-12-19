@@ -90,7 +90,20 @@ const TrackerStore = (() => {
   function mapRow(v){let r={};HEADERS.forEach((k,i)=>r[k]=textFor(k,v[i]));r.revision=JSON.stringify(v);r.state=classify(r.Status);r.pending_side=pending(r['Pending With'],r.Status);r.client_age_days=r.pending_side==='Client'?age(r['Pending With Business Date']):'';return r}
   function mapEvent(v){let changes={};try{changes=JSON.parse(v[11]||'{}')}catch{}return {id:str(v[0]),entry_id:str(v[1]),activity_date:dateText(v[2]),saved_at:str(v[3]),actor:str(v[4]),action:str(v[5]),note:str(v[6]),hours:v[7]===''||v[7]==null||!Number.isFinite(Number(v[7]))||Number(v[7])<0||Number(v[7])>24?null:Number(v[7]),assigned_to:str(v[8]),status:str(v[9]),pending:str(v[10]),changes}}
   function validateHeader(values,expected,name){if(!values.length||!expected.every((h,i)=>str(values[0][i]).trim()===h))throw Error(`Unexpected ${name} headers. Open the correct Activity Tracker workbook. Restore Entry ID in A1 if changed by the Hello World test.`)}
-  function entriesFrom(v){validateHeader(v,HEADERS,'Tracker');let seen=new Set();return v.slice(1).map((r,i)=>({raw:r,idx:i+1,row:mapRow(r)})).filter(x=>x.raw.some(c=>c!==''&&c!==null)).map(x=>{if(!x.row['Entry ID'])throw Error(`Row ${x.idx+1} has no Entry ID. Assign a unique ID before using the add-in.`);if(seen.has(x.row['Entry ID']))throw Error(`Duplicate Entry ID ${x.row['Entry ID']}; correct it in Excel.`);seen.add(x.row['Entry ID']);return x})}
+  function entriesFrom(v){
+    validateHeader(v,HEADERS,'Tracker');
+    const seen=new Set(),out=[];
+    for(let i=1;i<v.length;i++){
+      const r=v[i];let has=false;
+      for(let c=0;c<r.length;c++)if(r[c]!==''&&r[c]!==null){has=true;break}
+      if(!has)continue;
+      const row=mapRow(r),id=row['Entry ID'];
+      if(!id)throw Error(`Row ${i+1} has no Entry ID. Assign a unique ID before using the add-in.`);
+      if(seen.has(id))throw Error(`Duplicate Entry ID ${id}; correct it in Excel.`);
+      seen.add(id);out.push({raw:r,idx:i,row});
+    }
+    return out;
+  }
   function updated(obj,previous,correction=false){let d=previous?Object.fromEntries(HEADERS.map(k=>[k,previous[k]])):Object.fromEntries(HEADERS.map(k=>[k,'']));if(!['add','edit'].includes(obj.mode))throw Error('Invalid save mode.');if(!str(obj.actor).trim())throw Error('Enter your name.');if(str(obj.note).length>32000)throw Error('Daily note must be shorter than 32,000 characters.');if(str(obj.actor).length>100)throw Error('Enter a shorter name.');if(!iso(obj.activity_date)||obj.activity_date>today())throw Error('Select a valid activity date, not in the future.');if(obj.hours!==''&&obj.hours!=null&&(!Number.isFinite(Number(obj.hours))||Number(obj.hours)<0||Number(obj.hours)>24))throw Error('Hours must be between 0 and 24.');
     if(obj.log_only===true){
       if(!previous||obj.mode!=='edit')throw Error('Select an existing ticket to log work.');
@@ -126,10 +139,20 @@ const TrackerStore = (() => {
     return Object.fromEntries(DH.map((k,i)=>[k,uniqueNames(values.slice(1).map(r=>str(r[i]).trim()).filter(Boolean))]));
   }
   function choices(rows,events,lists){
-    const people=new Map();for(const r of rows)for(const p of r.assignments||legacyPairs(r))if(p.person&&!people.has(norm(p.person)))people.set(norm(p.person),p.person);
+    const people=new Map();
+    for(const r of rows)for(const p of r.assignments||legacyPairs(r))if(p.person&&!people.has(norm(p.person)))people.set(norm(p.person),p.person);
     for(const e of events)if(e.actor&&!people.has(norm(e.actor)))people.set(norm(e.actor),e.actor);
     const options={};
-    for(const k of DH)options[k]=lists?.[k]??uniqueNames(rows.flatMap(r=>['Module','Assigned To'].includes(k)?splitList(r[k]):[str(r[k]).trim()]).filter(Boolean)).sort();
+    for(const k of DH){
+      if(lists?.[k]){options[k]=lists[k].slice();continue}
+      const seen=new Map();
+      if(k==='Module'||k==='Assigned To'){
+        for(const r of rows)for(const part of splitList(r[k]))if(!seen.has(norm(part)))seen.set(norm(part),part);
+      }else{
+        for(const r of rows){const t=str(r[k]).trim();if(t&&!seen.has(norm(t)))seen.set(norm(t),t)}
+      }
+      options[k]=[...seen.values()].sort();
+    }
     options.Type=TYPES.slice();
     for(const name of options['Assigned To'])if(!people.has(norm(name)))people.set(norm(name),name);
     return {rows,events:[...events].reverse(),people:[...people.values()].sort((a,b)=>a.localeCompare(b)),options,today:today()};
@@ -323,7 +346,9 @@ const TrackerStore = (() => {
       event.original_entry_id=event.original_entry_id||event.entry_id;
       event.entry_id=aliases.get(event.entry_id);
     }
-    return {...choices(visible,events,!readOnly&&dv?dropdowns(dv):null),fingerprint:stamp,readOnly:readOnly||!!notice,maintenanceRows,maintenanceAllowed:!readOnly,archiveCount:lifeMap.size,
+    const parsedLists=!readOnly&&dv?dropdowns(dv):null;
+    const dropdownRevision=dv?fingerprint([dv]):'missing';
+    return {...choices(visible,events,parsedLists),dropdownLists:parsedLists,dropdownRevision,dropdownMissing:!dv,fingerprint:stamp,readOnly:readOnly||!!notice,maintenanceRows,maintenanceAllowed:!readOnly,archiveCount:lifeMap.size,
       notice:notice||(readOnly?NOTICE:!dv?'Dropdown Values sheet missing. Showing existing tracker values.':'')};
   })}
   let busy=false;
@@ -856,6 +881,76 @@ const TrackerStore = (() => {
     })}catch(e){if(!phase)throw e;return {ok:false,warning:'Ticket management may have partially completed. Refresh, inspect Ticket Lifecycle and assignments, then review before retrying. '+e.message}}
     finally{busy=false}
   }
-  return {read,save,saveBatch,saveEffort,retire,ticketChangeKeys,LH,lifecycleRecords,resolveLifecycle,BATCH_LIMIT,ticketKey,DH,HEADERS,HH,updated,mapRow,entriesFrom,choices,mon,dateText,classify,pending,AH,assignmentRecords,cleanPairs,summaries,legacyPairs,withAssignments,assigned,modulesFor,pairText,nextEntryId,effortReport,validHours,mapEvent};
+  function cleanDropdownLists(lists){
+    if(!lists||typeof lists!=='object'||Array.isArray(lists))throw Error('Invalid dropdown values payload.');
+    const out={Type:TYPES.slice()};
+    for(const k of DH){
+      if(k==='Type')continue;
+      const raw=lists[k];
+      if(!Array.isArray(raw))throw Error('Missing list for '+k+'.');
+      if(raw.length>2000)throw Error(k+' supports at most 2,000 items.');
+      const seen=new Map();
+      for(const item of raw){
+        const v=str(item).replace(/[\u0000-\u001F\u007F]/g,' ').trim();
+        if(!v)continue;
+        if(v.length>150)throw Error(k+' value "'+v.slice(0,30)+'…" exceeds 150 characters.');
+        if((k==='Module'||k==='Assigned To')&&/[/,;\r\n]/.test(v))throw Error(k+' value "'+v+'" cannot contain /, comma or semicolon.');
+        const nk=norm(v);
+        if(!seen.has(nk))seen.set(nk,v);
+      }
+      out[k]=[...seen.values()];
+    }
+    return out;
+  }
+  async function saveDropdowns({actor,lists,revision=''}={}){
+    if(busy)throw Error('Wait for the current save to finish.');
+    actor=str(actor).trim();
+    if(!actor||actor.length>100)throw Error('Enter your name at the top before updating Dropdown Values.');
+    const cleaned=cleanDropdownLists(lists);
+    const maxLen=Math.max(...DH.map(k=>cleaned[k].length));
+    const grid=[DH.slice()];
+    for(let r=0;r<maxLen;r++)grid.push(DH.map(k=>safe(cleaned[k][r]??'')));
+    busy=true;
+    try{return await Excel.run(async ctx=>{
+      const ws=ctx.workbook.worksheets;
+      const s=ws.getItemOrNullObject('Tracker');
+      let dSheet=ws.getItemOrNullObject('Dropdown Values');
+      s.load('isNullObject');dSheet.load('isNullObject');
+      await ctx.sync();
+      if(s.isNullObject)throw Error('No Tracker worksheet found. Open Activity_Tracker.xlsx.');
+      const tHead=loadRange(s,0,0,1,HEADERS.length);
+      const du=dSheet.isNullObject?null:usedInfo(dSheet);
+      await ctx.sync();
+      if(isLegacy(tHead.values))throw Error(NOTICE);
+      let oldLen=0;
+      if(!dSheet.isNullObject){
+        oldLen=lengthOf(du);
+        if(oldLen>0){
+          const got=await readMany(ctx,[{key:'dv',sheet:dSheet,rows:oldLen,cols:DH.length,col:0}]);
+          if(got.dv?.length){
+            validateHeader(got.dv,DH,'Dropdown Values');
+            const curRev=fingerprint([got.dv]);
+            if(revision&&revision!==curRev)throw Error('Dropdown Values changed in Excel. Refresh before saving your changes.');
+          }
+        }
+      }else{
+        if(revision&&revision!=='missing')throw Error('Dropdown Values worksheet was removed in Excel. Refresh before saving.');
+        dSheet=createSheet(ctx,'Dropdown Values',DH);
+      }
+      const writeRows=Math.max(grid.length,oldLen);
+      const padded=grid.slice();
+      while(padded.length<writeRows)padded.push(DH.map(()=>''));
+      const slot=dSheet.getRangeByIndexes(0,0,writeRows,DH.length);
+      slot.values=padded;
+      const verifyRange=dSheet.getRangeByIndexes(0,0,grid.length,DH.length);
+      verifyRange.load('values');
+      await ctx.sync();
+      const written=verifyRange.values;
+      validateHeader(written,DH,'Dropdown Values');
+      const parsed=dropdowns(written);
+      return {ok:true,lists:parsed,dropdownRevision:fingerprint([written])};
+    })}finally{busy=false}
+  }
+  return {read,save,saveBatch,saveEffort,retire,saveDropdowns,cleanDropdownLists,ticketChangeKeys,LH,lifecycleRecords,resolveLifecycle,BATCH_LIMIT,ticketKey,DH,TYPES,HEADERS,HH,updated,mapRow,entriesFrom,choices,mon,dateText,classify,pending,AH,assignmentRecords,cleanPairs,summaries,legacyPairs,withAssignments,assigned,modulesFor,pairText,nextEntryId,effortReport,validHours,mapEvent};
 })();
 if(typeof module!=='undefined')module.exports=TrackerStore;
