@@ -242,6 +242,22 @@ async function setVal(sel,val){await p.fill(sel,val)}
   ok('Add/update form dropdowns immediately reflect new Dropdown Values',formMods.includes('ABAP')&&!formMods.includes('SD')&&formStatuses.includes('UAT'),JSON.stringify({formMods,formStatuses}));
 
   await p.click('nav [data-tab=dashboard]');ok('Dashboard still renders after all tabs',(await txt('#metrics')).includes('Logged effort'));
+
+  // P Narrow 350px Excel Side Pane visibility & 1920px Full-Browser edge-to-edge fit
+  await p.setViewportSize({width:350,height:820});await p.waitForTimeout(100);
+  const paneCheck=await p.evaluate(()=>{
+    const inPane=el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&r.left>=0&&r.right<=351};
+    const exp=document.getElementById('expandView'),win=document.getElementById('expandWindow'),ref=document.getElementById('refresh');
+    const tabs=[...document.querySelectorAll('nav [data-tab]')];
+    return {expandVisible:inPane(exp),winVisible:inPane(win),refreshVisible:inPane(ref),allTabsVisible:tabs.length===8&&tabs.every(inPane)};
+  });
+  ok('350px Excel side pane keeps Full screen, Full browser, Refresh & all 8 tabs visible on screen',paneCheck.expandVisible&&paneCheck.winVisible&&paneCheck.refreshVisible&&paneCheck.allTabsVisible,JSON.stringify(paneCheck));
+
+  await p.setViewportSize({width:1920,height:1080});await p.waitForTimeout(100);
+  const fullBrowserW=await p.$eval('main.shell',el=>Math.round(el.getBoundingClientRect().width));
+  ok('1920px Full-Browser viewport fits edge-to-edge without 1640px cap',fullBrowserW>=1900,String(fullBrowserW));
+  await p.setViewportSize({width:1300,height:900});await p.waitForTimeout(50);
+
   ok('No page errors or browser dialogs (end)',R.errors.length===0,R.errors.join(' | '));
   await R.close();
   for(const r of results)console.log(r[0],r[1],r[2]?'· '+String(r[2]).slice(0,120):'');

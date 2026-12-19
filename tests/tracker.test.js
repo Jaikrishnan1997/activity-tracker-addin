@@ -387,6 +387,74 @@ test('Dropdown Values: add/remove values, optimistic concurrency, auto-create sh
   assert.deepStrictEqual(dAfter.options.Module, ['MM', 'ABAP', 'UI5']);
 });
 
+test('ExpandedTracker: 98% overlay & 100% full-browser window modes + 0-sync instant cached handoff', async () => {
+  const Expanded = require(path.join(__dirname, '..', dir, 'expanded-view.js'));
+  let lastDialogOpts = null, backendReads = 0, closedInfo = null, childHandler = null, parentHandler = null;
+  const cachedPayload = { rows: [{ 'Entry ID': 'TRK-0001' }], events: [], options: {}, today: TODAY };
+  const fakeDialog = {
+    addEventHandler(type, fn) { if (type === 'msg') parentHandler = fn; },
+    messageChild(str) { if (childHandler) setTimeout(() => childHandler({ message: str, origin: 'https://x.io' }), 0); },
+    close() {}
+  };
+  const officeHost = {
+    AsyncResultStatus: { Succeeded: 's' },
+    EventType: { DialogMessageReceived: 'msg', DialogEventReceived: 'ev', DialogParentMessageReceived: 'pmsg' },
+    context: {
+      requirements: { isSetSupported: () => true },
+      ui: {
+        displayDialogAsync(url, opts, cb) { lastDialogOpts = opts; lastDialogOpts.url = url; setTimeout(() => cb({ status: 's', value: fakeDialog }), 0); },
+        addHandlerAsync(type, fn, cb) { childHandler = fn; cb({ status: 's' }); },
+        messageParent(str) { setTimeout(() => parentHandler({ message: str, origin: 'https://x.io' }), 0); }
+      }
+    }
+  };
+  const host = Expanded.createHost({
+    office: officeHost,
+    location: { href: 'https://x.io/index.html', origin: 'https://x.io' },
+    backend: {
+      read: async () => { backendReads++; return cachedPayload; },
+      saveDropdowns: async () => ({ ok: true, lists: {}, dropdownRevision: 'r2' })
+    },
+    getCachedData: () => cachedPayload,
+    getPreferences: () => ({ actor: 'Ravi', aliases: '', tab: 'entry', editing: 'TRK-0001', view: {} }),
+    applyPreferences: () => {},
+    onClose: info => { closedInfo = info; }
+  });
+
+  // 1. In-Excel Full Screen opens at 98x98 iframe and serves initial read from RAM (0 backend reads!)
+  host.open({ inWindow: false });
+  await new Promise(r => setTimeout(r, 20));
+  assert.strictEqual(lastDialogOpts.width, 98);
+  assert.strictEqual(lastDialogOpts.height, 98);
+  assert.strictEqual(lastDialogOpts.displayInIframe, true);
+  const tok = Expanded.expandedToken(new URL(lastDialogOpts.url).hash);
+  const client = Expanded.createClient({ office: officeHost, location: { origin: 'https://x.io' }, token: tok, getPreferences: () => ({ actor: 'Ravi' }) });
+  const prefs = await client.connect();
+  assert.strictEqual(prefs.editing, 'TRK-0001');
+  const firstData = await client.read({ initial: true });
+  assert.strictEqual(firstData.rows[0]['Entry ID'], 'TRK-0001');
+  assert.strictEqual(backendReads, 0, 'Initial full-screen load must use 0 Office.js backend reads');
+  await client.read(); // Manual refresh hits backend
+  assert.strictEqual(backendReads, 1);
+  client.close();
+  await new Promise(r => setTimeout(r, 20));
+  assert.deepStrictEqual(closedInfo, { mutated: false });
+
+  // 2. Full Browser Window mode opens at 100x100 displayInIframe:false and tracks mutations
+  host.open({ inWindow: true });
+  await new Promise(r => setTimeout(r, 20));
+  assert.strictEqual(lastDialogOpts.width, 100);
+  assert.strictEqual(lastDialogOpts.height, 100);
+  assert.strictEqual(lastDialogOpts.displayInIframe, false);
+  const tok2 = Expanded.expandedToken(new URL(lastDialogOpts.url).hash);
+  const client2 = Expanded.createClient({ office: officeHost, location: { origin: 'https://x.io' }, token: tok2, getPreferences: () => ({ actor: 'Ravi' }) });
+  await client2.connect();
+  await client2.saveDropdowns({ actor: 'Ravi', lists: {} });
+  client2.close();
+  await new Promise(r => setTimeout(r, 20));
+  assert.deepStrictEqual(closedInfo, { mutated: true });
+});
+
 (async () => {
   let failed = 0;
   for (const [name, fn] of tests) {

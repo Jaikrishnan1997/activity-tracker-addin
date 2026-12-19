@@ -464,7 +464,7 @@ const TrackerReports=(()=>{
       #reports .rp-checks input{margin:0}#reports .rp-checks label.on{background:#e8f0fc;border-color:#9cb9e3}
       #reports .rp-ord{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#17365d;color:#fff;font-size:11px;font-weight:700}
       #reports .rp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 8px}#reports .rp-bar .muted{margin-right:auto}
-      #reports .rp-preview{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px}#reports .rp-preview table{font-size:12.5px}
+      #reports .rp-preview{max-height:calc(100vh - 285px);min-height:280px;overflow:auto;border:1px solid var(--line);border-radius:8px}#reports .rp-preview table{font-size:12.5px}
       #reports .rp-preview td,#reports .rp-preview th{white-space:nowrap;padding:6px 8px}#reports .rp-preview td.long{white-space:pre-line;min-width:220px;max-width:420px}#reports .rp-preview tr.tot td{font-weight:700;background:#eef3fa}
       #reports h4{margin:0 0 8px;font-size:13px}</style>
     <div class="panel"><div class="heading"><div><h2>Reports &amp; Excel export</h2><p class="muted">Fixed reports use a ready-made layout: pick one, choose whose work and the period, and download. Dynamic report builder is a separate workspace where you pick any fields, grouping, period and filters yourself. Reads the loaded tracker; nothing is written to the shared workbook.</p></div></div>

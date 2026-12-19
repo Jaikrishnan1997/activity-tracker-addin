@@ -32,7 +32,7 @@ const FastEntry=(()=>{
       #fast button{padding:7px 10px;font-size:13px}
       #fast .fe-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:12px 0}
       #fastCount{font-size:13px;font-weight:650;margin-right:auto}
-      #fastGrid{overflow:auto;max-height:57vh;border:1px solid var(--line);border-radius:8px}
+      #fastGrid{overflow:auto;max-height:calc(100vh - 255px);min-height:340px;border:1px solid var(--line);border-radius:8px}
       #fast table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%}
       #fast td{padding:5px;white-space:normal;background:#fff;border-right:1px solid var(--line)}
       #fast th{padding:10px 14px 10px 10px;z-index:2;position:sticky;top:0}#fast td:first-child{padding:8px;font-weight:650}

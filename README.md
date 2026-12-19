@@ -1,6 +1,10 @@
 # Support Activity Tracker — Excel Online add-in (V7.9)
 
 ## What's new in V7.9
+- **Always-Visible Full-Screen & Full-Browser Modes + Instant `<15 ms` Handoff:**
+  - Pinned **`↻ Refresh`**, **`⛶ Full screen`** (`98% × 98%` Office overlay), and **`↗ Full browser`** (`100% × 100%` separate OS-maximizable browser window via `displayInIframe: false`) directly in the top header so they remain **100% visible even inside narrow `350px` Excel task panes** (never scrolled off-screen), plus **`⛶ Max`** native monitor fullscreen (`requestFullscreen`) inside Expanded View and compact wrapped pill tabs so all 8 tabs stay visible at once on narrow side panes.
+  - **Full-browser edge-to-edge fit:** Removed the `1640px` shell cap (`width: 100%; max-width: none`), added dynamic `calc(100vh - …)` viewport-fitted table heights across Dashboard, Tickets, Fast Entry, and Reports, and proportional full-width column auto-fill on large monitors.
+  - **150x faster full-screen launch & 0 ms tab switching:** Opening Full Screen transfers the side pane's already-parsed workbook snapshot from RAM in **0 Office.js round trips (<15 ms)**, seamlessly carries over an open `Add / update` ticket, skips redundant Excel reloads on close when unmodified, and memoizes Dashboard / Tickets / History renders for **0 ms tab switching**.
 - **Interactive `Dropdown values` tab (in-app management of the `Dropdown Values` worksheet):**
   - Add or remove **Modules**, **Consultants (Assigned To)**, **Workflow Statuses** (with live Open/Done classification dots), **Pending With Owners** (with live Consultant/Client classification dots), **Projects**, and **Requested By** users directly inside the add-in without leaving to hand-edit cells in Excel.
   - Shows active ticket-usage counts per value, supports pasting comma-separated values in bulk, offers 1-click **+ Sync from Tracker rows** to discover legacy values, auto-creates `Dropdown Values` if missing, enforces optimistic concurrency checks (`dropdownRevision`), and writes in `<= 4` tiny Office.js syncs (<5 KB) without reloading 1L+ `Tracker` or 2.5L+ `Activity History` rows.

@@ -100,10 +100,19 @@ const TableResizer = (() => {
       table.insertBefore(colgroup, table.firstChild);
     }
     colgroup.innerHTML = '';
-    const cols = ths.map((th, i) => {
+    const rawWidths = ths.map((th, i) => {
       const key = colKeyOf(th, i);
       const defW = Array.isArray(defaults) ? defaults[i] : (defaults?.[key] || natural?.[i] || 140);
-      const w = Math.max(MIN_W, Math.min(MAX_W, Number(stored[key]) || defW || 140));
+      return Math.max(MIN_W, Math.min(MAX_W, Number(stored[key]) || defW || 140));
+    });
+    // Fit full-browser panels cleanly: if total column width is narrower than the container and user hasn't customized widths, expand proportionally to fill 100%.
+    const wrapEl = el.tagName === 'TABLE' ? table.parentElement : el;
+    const availW = (wrapEl?.clientWidth || 0) - 2;
+    const rawSum = rawWidths.reduce((a, b) => a + b, 0);
+    const scale = !Object.keys(stored).length && availW > rawSum + 8 && rawSum > 0 ? availW / rawSum : 1;
+    const cols = ths.map((th, i) => {
+      const key = colKeyOf(th, i);
+      const w = Math.round(Math.min(MAX_W, rawWidths[i] * scale));
       const col = document.createElement('col');
       col.style.width = w + 'px';
       col.dataset.colKey = key;

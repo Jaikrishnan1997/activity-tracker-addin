@@ -14,33 +14,35 @@ const ExpandedTracker = (() => {
   function succeeded(office,result){return result.status===office.AsyncResultStatus.Succeeded}
   const bounded=(s,max)=>typeof s==='string'?s.slice(0,max):'';
   const prefs=p=>({actor:bounded(p?.actor,100),aliases:bounded(p?.aliases,2000)});
-  function createHost({office,location,backend,getPreferences,applyPreferences,onClose,onError,onOpen,exporter,uuid=()=>crypto.randomUUID()}){
+  function createHost({office,location,backend,getPreferences,applyPreferences,getCachedData,onSyncedData,onClose,onError,onOpen,exporter,uuid=()=>crypto.randomUUID()}){
     let session=null,opening=false,writeInFlight=false,openingAttempt=0,openingTimer=null;
     function active(){return !!session||opening||writeInFlight}
     function report(error){onError?.(errorMessage(error))}
     function close(s,fromButton=false){
       if(session!==s)return;
       session=null;
+      const info={mutated:Boolean(s?.mutated)};
       if(fromButton)try{s.dialog.close()}catch{}
-      if(!writeInFlight)onClose?.();
+      if(!writeInFlight)onClose?.(info);
     }
-    function open(){
+    function open({inWindow=false}={}){
       if(active())return;
       const ui=office.context?.ui;
       if(!ui?.displayDialogAsync || !office.context.requirements?.isSetSupported('DialogApi','1.2')){
-        report('Expanded view is not supported in this Excel client. Continue using the side pane.');return;
+        report('Full-screen dialog is not supported in this Excel client. Continue using the side pane.');return;
       }
       const token=uuid();
-      if(!TOKEN.test(token)){report('Could not create an expanded-view session.');return}
+      if(!TOKEN.test(token)){report('Could not create a full-screen session.');return}
       const url=new URL(location.href);url.search='';url.hash=HASH+token;
       opening=true;const attempt=++openingAttempt;
-      openingTimer=setTimeout(()=>{if(opening&&attempt===openingAttempt){opening=false;report('Excel did not open the expanded window. Try Expand view again or use the side pane.')}},15000);
+      openingTimer=setTimeout(()=>{if(opening&&attempt===openingAttempt){opening=false;report('Excel did not open the full-screen window. Allow pop-ups if opening in a new browser window, or click Full screen.')}},15000);
+      const dialogOpts=inWindow?{height:100,width:100,displayInIframe:false}:{height:98,width:98,displayInIframe:true};
       try{
-        ui.displayDialogAsync(url.href,{height:95,width:95,displayInIframe:true},result=>{
+        ui.displayDialogAsync(url.href,dialogOpts,result=>{
           if(!opening||attempt!==openingAttempt){if(succeeded(office,result))try{result.value.close()}catch{}return}
           clearTimeout(openingTimer);openingTimer=null;opening=false;
-          if(!succeeded(office,result)){report(result.error||'Excel could not open the expanded view.');return}
-          const s={dialog:result.value,token,queue:Promise.resolve(),handled:new Set()};
+          if(!succeeded(office,result)){report(result.error||'Excel could not open full-screen mode.');return}
+          const s={dialog:result.value,token,queue:Promise.resolve(),handled:new Set(),mutated:false};
           session=s;
           if(typeof s.dialog.messageChild!=='function'){close(s,true);report('This version of Excel cannot communicate with an expanded view.');return}
           const send=(id,ok,data,error)=>{
@@ -67,7 +69,11 @@ const ExpandedTracker = (() => {
                 }
                 applyPreferences(prefs(req.preferences));
                 let output;
-                if(req.op==='read'){output=await backend.read()}
+                if(req.op==='read'){
+                  const cached=req.payload?.initial&&!s.mutated&&typeof getCachedData==='function'?getCachedData():null;
+                  if(cached&&Array.isArray(cached.rows)&&cached.today){output=cached}
+                  else{output=await backend.read();s.mutated=false;onSyncedData?.(output)}
+                }
                 else if(req.op==='export'){
                   // The expanded window is a dialog; the side pane downloads / opens the file.
                   if(!exporter||!req.payload||typeof req.payload.base64!=='string'||req.payload.base64.length>200000000)throw Error('Export is not available.');
@@ -75,8 +81,8 @@ const ExpandedTracker = (() => {
                 }
                 else {
                   if(!req.payload||typeof req.payload!=='object'||Array.isArray(req.payload))throw Error('Invalid activity update.');
-                  writeInFlight=true;
-                  try{output=await (req.op==='saveBatch'?backend.saveBatch(req.payload):req.op==='saveEffort'?backend.saveEffort(req.payload):req.op==='retire'?backend.retire(req.payload):req.op==='saveDropdowns'?backend.saveDropdowns(req.payload):backend.save(req.payload))}finally{writeInFlight=false;if(session!==s)onClose?.()}
+                  writeInFlight=true;s.mutated=true;
+                  try{output=await (req.op==='saveBatch'?backend.saveBatch(req.payload):req.op==='saveEffort'?backend.saveEffort(req.payload):req.op==='retire'?backend.retire(req.payload):req.op==='saveDropdowns'?backend.saveDropdowns(req.payload):backend.save(req.payload))}finally{writeInFlight=false;if(session!==s)onClose?.({mutated:true})}
                 }
                 send(req.id,true,output);
               }catch(e){send(req.id,false,null,errorMessage(e))}
@@ -126,7 +132,7 @@ const ExpandedTracker = (() => {
       if(!registered)throw Error('Close the expanded window using Excel’s close button.');
       ui.messageParent(JSON.stringify({channel:CHANNEL,token,kind:'request',id:uuid(),op:'close',preferences:prefs(getPreferences())}));
     }
-    return {connect,close,read:()=>call('read'),save:data=>call('save',data),saveBatch:data=>call('saveBatch',data),saveEffort:data=>call('saveEffort',data),saveDropdowns:data=>call('saveDropdowns',data),exportFile:data=>call('export',data),retire:data=>call('retire',data)};
+    return {connect,close,read:opts=>call('read',opts),save:data=>call('save',data),saveBatch:data=>call('saveBatch',data),saveEffort:data=>call('saveEffort',data),saveDropdowns:data=>call('saveDropdowns',data),exportFile:data=>call('export',data),retire:data=>call('retire',data)};
   }
   return {expandedToken,createHost,createClient};
 })();
